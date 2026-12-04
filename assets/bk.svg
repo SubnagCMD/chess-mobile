@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="wood" x2=".25" y2="1"><stop stop-color="#555555"/><stop offset="1" stop-color="#222222"/></linearGradient></defs>
+  <ellipse cx="32" cy="57" rx="24" ry="4" fill="#191711" opacity=".24"/>
+  <style>.detail{fill:none;stroke:#999999;stroke-width:1.8}</style>
+  <g fill="url(#wood)" stroke="#151413" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M29 20v-7h-7V7h7V2h6v5h7v6h-7v7"/><path d="M20 44 13 28c-4-11 9-14 19-5 10-9 23-6 19 5l-7 16z"/><path class="detail" d="M32 24v13m-14 0h28"/>
+    <path d="M20 44h24l3 5H17zm-4 5h32l5 5v3H11v-3z"/>
+    <path class="detail" d="M16 54h32"/>
+  </g>
+</svg>
