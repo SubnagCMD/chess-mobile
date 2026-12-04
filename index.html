@@ -1,3 +1,139 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#302e2b"><title>Chess Mobile</title><link rel="manifest" href="manifest.json"><style>
-*{box-sizing:border-box}body{background:#302e2b;color:#eee;font:16px system-ui;margin:0;padding:12px;max-width:850px;margin:auto}h1{font-size:20px;margin:5px 0}button,select,input{background:#45433f;color:white;border:1px solid #777;border-radius:8px;padding:10px;font:inherit}button:active{background:#739552}.controls{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}#board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;position:relative;touch-action:manipulation}.sq{position:relative;display:grid;place-items:center;font-size:clamp(22px,9vw,76px);line-height:1;user-select:none}.piece{font-family:Georgia,serif;z-index:1}.white{color:#fff;text-shadow:0 1px 2px #000,-1px 0 #222,1px 0 #222}.black{color:#202020}.coord{position:absolute;font:bold 11px system-ui;z-index:2}.rank{top:2px;left:3px}.file{bottom:2px;right:3px}.dot{position:absolute;width:25%;aspect-ratio:1;border-radius:50%;background:#0005;z-index:2}svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}#eval{height:12px;background:#111;border-radius:5px;overflow:hidden}#fill{height:100%;background:#eee;width:50%}small{color:#ccc}#stats{font-size:13px;white-space:pre-wrap}#status,#finder,#review{min-height:22px}label{font-size:13px}textarea{width:100%;background:#45433f;color:white} @media(min-width:700px){#board{max-width:640px;margin:auto}}
-</style><h1>Chess Mobile</h1><div id="status">Загрузка…</div><div id="eval"><div id="fill"></div></div><div id="board"></div><div id="material"></div><div class="controls"><button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button><button id="reset">Новая игра</button><button id="analyse">Анализ</button><button id="edit">Редактор</button></div><div class="controls"><label>Стиль <select id="style"><option>Engine</option><option>Human</option><option>Aggressive</option><option>Positional</option></select></label><label>Elo <select id="elo"></select></label><label>Глубина <input id="depth" type="number" min="8" max="30" value="18" style="width:75px"></label><label>Белые <select id="wa"></select></label><label>Чёрные <select id="ba"></select></label><label><input id="auto" type="checkbox" checked> Авто</label></div><div id="review"></div><div id="stats"></div><div class="controls"><button id="find">Find !!</button><select id="side"><option value="w">Белые</option><option value="b">Чёрные</option></select><label>Ходов <input id="horizon" type="number" min="1" max="30" value="5" style="width:65px"></label><label>Секунд <input id="budget" type="number" min="5" max="300" value="30" style="width:75px"></label></div><div id="finder"></div><div id="editor" hidden><textarea id="fen" rows="3"></textarea><button id="load">Применить FEN</button><button id="clear">Очистить</button><select id="palette"></select><button id="turn">Сменить очередь</button><small>Выбери фигуру или ластик и нажми клетку. Для анализа нужны оба короля.</small></div><small>Локальная тренировка. Human — эвристика, не Maia. Классификация приблизительная.</small><script type="module" src="app.js"></script></html>
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#211f1c" />
+    <title>Chess Mobile</title>
+    <link rel="icon" href="./logo.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="stylesheet" href="./style.css?v=2.1.0" />
+  </head>
+  <body>
+    <header class="brand">
+      <img src="./logo.svg" alt="" width="42" height="42" />
+      <h1>Chess Mobile</h1>
+      <span>2.1</span>
+    </header>
+    <main>
+      <section class="workspace" aria-label="Шахматная доска">
+        <div class="board-heading">
+          <span id="turn-label"></span><span id="material"></span>
+        </div>
+        <div id="board" aria-label="Клетки доски"></div>
+        <div class="board-tools">
+          <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
+          <button id="reset">Новая игра</button
+          ><button id="edit" aria-expanded="false" aria-controls="editor">
+            Редактор
+          </button>
+        </div>
+        <section class="panel" id="editor" hidden>
+          <h2>Редактор позиции</h2>
+          <div class="settings">
+            <label
+              >Фигура
+              <select id="palette"></select
+            ></label>
+            <button id="turn">Сменить очередь</button
+            ><button id="clear">Очистить</button>
+          </div>
+          <label
+            >FEN
+            <textarea
+              id="fen"
+              rows="3"
+              spellcheck="false"
+              autocapitalize="off"
+            ></textarea>
+          </label>
+          <button id="load" class="primary">Применить FEN</button>
+          <p id="editor-error" class="feedback" role="status"></p>
+        </section>
+      </section>
+      <aside class="sidebar" aria-label="Инструменты анализа">
+        <section class="panel">
+          <div class="panel-heading">
+            <h2>Анализ позиции</h2>
+            <label class="toggle"
+              ><input id="auto" type="checkbox" checked /> Авто</label
+            >
+          </div>
+          <p id="status" class="feedback" role="status">Загрузка…</p>
+          <div id="eval" aria-hidden="true"><div id="fill"></div></div>
+          <div class="settings">
+            <label
+              >Стиль
+              <select id="style">
+                <option>Engine</option>
+                <option value="Human">Human Mode</option>
+                <option>Aggressive</option>
+                <option>Positional</option>
+              </select></label
+            >
+            <label
+              >Elo
+              <select id="elo"></select
+            ></label>
+            <label
+              >Глубина
+              <input id="depth" type="number" min="8" max="30" value="18"
+            /></label>
+            <label
+              >Стрелки белых
+              <select id="wa"></select
+            ></label>
+            <label
+              >Стрелки чёрных
+              <select id="ba"></select
+            ></label>
+          </div>
+          <button id="analyse" class="primary full">Анализировать</button>
+          <p id="review" class="feedback" role="status"></p>
+          <details open>
+            <summary>Статистика ходов</summary>
+            <div id="stats"></div>
+          </details>
+        </section>
+        <section class="panel"><h2>Мини-анализ партии</h2><button id="report-button" class="primary full">Анализ партии</button><div id="game-report" role="status"></div></section>
+        <section class="panel">
+          <h2>Brilliant Finder</h2>
+          <div class="settings finder-settings">
+            <label
+              >Сторона
+              <select id="side">
+                <option value="w">Белые</option>
+                <option value="b">Чёрные</option>
+              </select></label
+            >
+            <label
+              >Ходов
+              <input id="horizon" type="number" min="1" max="30" value="5"
+            /></label>
+            <label
+              >Секунд
+              <input id="budget" type="number" min="5" max="300" value="30"
+            /></label>
+          </div>
+          <button id="find" class="primary full">Найти жертву</button>
+          <p id="finder" class="feedback" role="status"></p>
+        </section>
+        <small
+          >Human Mode использует эвристику. Оценка ходов приблизительна.</small
+        >
+      </aside>
+    </main>
+    <dialog id="promotion">
+      <form method="dialog">
+        <h2>Превращение пешки</h2>
+        <div id="promotion-choices"></div>
+        <button value="cancel">Отмена</button>
+      </form>
+    </dialog>
+    <script type="module" src="./app.js?v=2.1.0"></script>
+  </body>
+</html>

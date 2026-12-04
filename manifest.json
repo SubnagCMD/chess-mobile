@@ -1,1 +1,11 @@
-{"name":"Chess Mobile","short_name":"Chess","start_url":"./","display":"standalone","background_color":"#302e2b","theme_color":"#302e2b"}
+{
+  "name": "Chess Mobile",
+  "short_name": "Chess",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#211f1c",
+  "theme_color": "#211f1c",
+  "icons": [{ "src": "./logo.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

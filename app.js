@@ -1,27 +1,741 @@
-import {Chess} from 'https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js';
-const $=id=>document.getElementById(id), files='abcdefgh', glyph={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'}, values={p:1,n:3,b:3,r:5,q:9,k:0};
-let game=new Chess(), flipped=false, selected=null, arrows=[], last=null, editing=false, draft={}, turn='w', generation=0, reviewGen=0, finderGen=0, audio, records=[];
-try{let s=JSON.parse(localStorage.getItem('chess-mobile'));if(s){game.load(s.fen);records=s.records||[]}}catch{}
-const save=()=>localStorage.setItem('chess-mobile',JSON.stringify({fen:game.fen(),records}));
-for(let i=600;i<=3000;i+=100)$('elo').add(new Option(i,i));$('elo').value=2200;for(let i=1;i<=10;i++)for(let id of ['wa','ba'])$(id).add(new Option(i,i));$('wa').value=$('ba').value=4;
-for(let p of ['erase',...'PNBRQKpnbrqk'])$('palette').add(new Option(p,p));
-function sound(kind){try{audio??=new (window.AudioContext||window.webkitAudioContext)();audio.resume();let notes={move:[520,350],capture:[210,110],check:[660,880],mate:[440,660,880],brilliant:[880,1100,1320]}[kind];notes.forEach((f,i)=>{let o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*.075;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.65,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.13)})}catch{}}
-function square(i){let x=i%8,y=i>>3;return files[flipped?7-x:x]+(flipped?y+1:8-y)}
-function xy(s){let x=files.indexOf(s[0]),y=8-Number(s[1]);return flipped?[7-x,7-y]:[x,y]}
-function material(b,c='w'){return b.board().flat().reduce((a,p)=>a+(p?values[p.type]*(p.color===c?1:-1):0),0)}
-function render(){let el=$('board');el.innerHTML='';let legal=!editing&&selected?game.moves({square:selected,verbose:true}):[];for(let i=0;i<64;i++){let s=square(i),p=editing?draft[s]:game.get(s),light=(i%8+(i>>3))%2===0,bg=light?'#ebecd0':'#739552',contrast=light?'#739552':'#ebecd0',d=document.createElement('div');d.className='sq';d.style.background=bg;let tint=last&&(s===last.from||s===last.to)?'#ffdc0070':null;if(s===selected)tint=legal.length?'#ffdc0099':'#ed232399';if(!editing&&p?.type==='k'){if(game.isCheckmate())tint=p.color===game.turn()?'#ed2323aa':'#20d050aa';else if(game.isCheck()&&p.color===game.turn())tint='#ed2323aa'}if(tint)d.style.background=`linear-gradient(${tint},${tint}),${bg}`;if(p)d.innerHTML=`<span class="piece ${p.color==='w'?'white':'black'}">${glyph[p.type]}</span>`;if(i%8===0)d.innerHTML+=`<span class="coord rank" style="color:${contrast}">${s[1]}</span>`;if(i>=56)d.innerHTML+=`<span class="coord file" style="color:${contrast}">${s[0]}</span>`;if(legal.some(m=>m.to===s))d.innerHTML+='<span class="dot"></span>';d.onclick=()=>tap(s);el.append(d)}let svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 800 800');arrows.forEach((m,i)=>{let [x,y]=xy(m.slice(0,2)),[a,b]=xy(m.slice(2,4));x=x*100+50;y=y*100+50;a=a*100+50;b=b*100+50;let angle=Math.atan2(b-y,a-x),c=$('style').value==='Engine'?(i?'#ffaf00':'#aa46ff'):(i?'#5aa5dc':'#2dcd96');svg.innerHTML+=`<path d="M${x} ${y} L${a-22*Math.cos(angle)} ${b-22*Math.sin(angle)}" stroke="${c}" stroke-width="15" opacity=".8"/><path d="M${a} ${b} L${a-35*Math.cos(angle-.5)} ${b-35*Math.sin(angle-.5)} L${a-35*Math.cos(angle+.5)} ${b-35*Math.sin(angle+.5)} Z" fill="${c}"/>`});el.append(svg);let n=material(game);$('material').textContent=n?`${n>0?'White':'Black'} +${Math.abs(n)}`:'Equal';$('stats').textContent=['w','b'].map(c=>(c==='w'?'White: ':'Black: ')+['Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Miss','Blunder'].map(k=>`${k} ${records.filter(r=>r.color===c&&r.category===k).length}`).join(' · ')).join('\n')}
-function tap(s){if(editing){let p=$('palette').value;if(p==='erase')delete draft[s];else draft[s]={type:p.toLowerCase(),color:p===p.toUpperCase()?'w':'b'};syncFen();render();return}let m=selected&&game.moves({square:selected,verbose:true}).filter(m=>m.to===s);if(m?.length){let choice=m[0];if(m.length>1){let p=prompt('Повышение: q, r, b, n','q');choice=m.find(x=>x.promotion===p)||m[0]}let before=game.fen();last=game.move(choice);selected=null;sound(game.isCheckmate()?'mate':game.isCheck()?'check':last.captured?'capture':'move');if(last.captured&&game.isCheck())sound('capture');changed();review(before,last);return}selected=game.get(s)?s:null;render()}
-// Separate UCI workers, single-threaded builds for ordinary static hosting.
-const engineURL='https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js';
-class Engine{constructor(){this.worker=null;this.pending=null}cancel(){if(this.worker)this.worker.terminate();this.worker=null;if(this.pending)this.pending.reject(Error('cancelled'));this.pending=null}async search(fen,count,ms,depth,root=''){if(!this.worker){let url=URL.createObjectURL(new Blob([`importScripts(${JSON.stringify(engineURL)})`],{type:'text/javascript'}));this.worker=new Worker(url);URL.revokeObjectURL(url);this.worker.onmessage=e=>this.message(String(e.data));this.worker.onerror=()=>{this.cancel()};this.worker.postMessage('uci')}return new Promise((resolve,reject)=>{let timer=setTimeout(()=>this.cancel(),ms+25000);this.pending={resolve:r=>{clearTimeout(timer);resolve(r)},reject:e=>{clearTimeout(timer);reject(e)},lines:new Map(),fen,count,ms,depth,root};this.worker.postMessage('isready')})}message(s){let p=this.pending;if(!p)return;if(s==='readyok'){for(let cmd of [`setoption name MultiPV value ${p.count}`,`position fen ${p.fen}`,`go movetime ${p.ms} depth ${p.depth}${p.root?' searchmoves '+p.root:''}`])this.worker.postMessage(cmd)}let m=s.match(/\bdepth (\d+).*?\bmultipv (\d+).*?\bscore (cp|mate) (-?\d+).*?\bpv (.+)/);if(m)p.lines.set(+m[2],{depth:+m[1],mate:m[3]==='mate'?+m[4]:null,cp:m[3]==='mate'?Math.sign(+m[4])*100000:+m[4],pv:m[5].trim().split(/\s+/)});if(s.startsWith('bestmove')){this.pending=null;p.resolve([...p.lines.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1]))}}}
-const analysis=new Engine(), reviewer=new Engine(), finder=new Engine();const uci=m=>m.from+m.to+(m.promotion||'');const moveU=(b,u)=>b.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});
-function changed(){generation++;reviewGen++;finderGen++;analysis.cancel();reviewer.cancel();finder.cancel();arrows=[];$('finder').textContent='';$('review').textContent='';save();render();if($('auto').checked)analyse()}
-function humanScore(b,u,style){let c=b.turn(),m=moveU(b,u),center=['d4','e4','d5','e5'];let v=center.reduce((n,s)=>n+b.attackers(s,c).length,0)*3;let attack=(b.isCheck()?8:0)+(m.captured?3:0);return style==='Aggressive'?v*.3+attack*1.6:style==='Positional'?v*1.3+attack*.15:v*.7+attack*.5}
-async function analyse(){analysis.cancel();let g=++generation;if(editing||game.isGameOver())return;let fen=game.fen(),style=$('style').value,count=+$(game.turn()==='w'?'wa':'ba').value;$('status').textContent='Анализ…';try{let r=await analysis.search(fen,Math.min(game.moves().length,style==='Engine'?count:10),style==='Engine'?4000:500+3500*(+$('elo').value-600)/2400,+$('depth').value);if(g!==generation||!r.length)return;let top=r[0],cp=top.cp*(game.turn()==='w'?1:-1);$('fill').style.width=(100/(1+Math.exp(-cp/350)))+'%';$('status').textContent=top.mate!==null?'Mate '+top.mate:(cp/100).toFixed(2)+' · depth '+top.depth;if(style!=='Engine'&&top.mate===null){let near=r.filter(x=>x.mate===null&&top.cp-x.cp<=18);near.sort((a,b)=>(humanScore(new Chess(fen),b.pv[0],style)+b.cp)-(humanScore(new Chess(fen),a.pv[0],style)+a.cp));r=[...near,...r.filter(x=>!near.includes(x))]}arrows=r.slice(0,count).map(x=>x.pv[0]);render()}catch(e){if(g===generation)$('status').textContent='Движок недоступен. Проверь интернет и перезагрузи.'}}
-function offered(b,u){let c=b.turn(),p=b.get(u.slice(0,2));if(!p||'pk'.includes(p.type))return false;let initial=material(b,c),dest=u.slice(2,4);moveU(b,u);return b.moves({verbose:true}).filter(m=>m.to===dest&&m.captured).some(m=>{let t=new Chess(b.fen());t.move(m);if(initial-material(t,c)<2)return false;return !t.moves({verbose:true}).filter(x=>x.to===dest&&x.captured).some(x=>{let z=new Chess(t.fen());z.move(x);return initial-material(z,c)<1.8})})}
-const ep=x=>1/(1+Math.exp(-x.cp/350));function classify(best,played,sac){let loss=Math.max(0,ep(best)-ep(played));if(sac&&loss<=.02&&((played.mate>0)||(played.depth>=18&&ep(played)>=.48)))return 'Brilliant';if(best.pv[0]===played.pv[0])return 'Best';if(ep(best)>=.75&&ep(played)<.60&&loss>=.15)return 'Miss';return loss<.02?'Excellent':loss<.05?'Good':loss<.10?'Inaccuracy':loss<.20?'Mistake':'Blunder'}
-async function review(fen,m){let g=reviewGen;$('review').textContent='Проверка хода…';try{let r=await reviewer.search(fen,2,2500,Math.max(18,+$('depth').value)),u=uci(m);if(!r.length||g!==reviewGen)return;let p=r.find(x=>x.pv[0]===u)|| (await reviewer.search(fen,1,2500,Math.max(18,+$('depth').value),u))[0];if(!p||g!==reviewGen)return;let category=classify(r[0],p,offered(new Chess(fen),u));if(category==='Best'&&r[1]&&ep(r[0])-ep(r[1])>=.15&&r[0].depth>=18)category='Great';records.push({color:m.color,category,fen:game.fen()});$('review').textContent=m.san+' — '+category;if(category==='Brilliant')sound('brilliant');save();render()}catch{}}
-$('find').onclick=async()=>{finder.cancel();let g=++finderGen,deadline=Date.now()+1000*+$('budget').value,c=$('side').value,front=[{fen:game.fen(),line:[],cost:0}],fallback=null;$('finder').textContent='Поиск…';try{for(let i=0;i<2*+$('horizon').value&&front.length&&Date.now()<deadline;i++){let next=[];for(let n of front){if(g!==finderGen||Date.now()>=deadline)break;let b=new Chess(n.fen);if(b.isGameOver())continue;let r=await finder.search(n.fen,Math.min(b.moves().length,b.turn()===c?6:2),Math.min(500,Math.max(50,deadline-Date.now())),16);if(!r.length)continue;for(let p of r){let loss=ep(r[0])-ep(p);if(loss>.06)continue;let u=p.pv[0],line=[...n.line,u];if(b.turn()===c&&offered(new Chess(n.fen),u)){fallback??=line;if(Date.now()<deadline){let rr=await finder.search(n.fen,2,Math.min(2000,Math.max(50,deadline-Date.now())),22);let pp=rr.find(x=>x.pv[0]===u);if(!pp&&Date.now()<deadline)pp=(await finder.search(n.fen,1,Math.min(2000,Math.max(50,deadline-Date.now())),22,u))[0];if(pp&&rr.length&&classify(rr[0],pp,true)==='Brilliant'){if(g!==finderGen)return;$('finder').textContent='Verified !! '+line.join(' ');arrows=[line[0]];sound('brilliant');render();return}}}let child=new Chess(n.fen);moveU(child,u);next.push({fen:child.fen(),line,cost:n.cost+loss})}}front=next.sort((a,b)=>a.cost-b.cost).slice(0,4)}if(g===finderGen){$('finder').textContent=fallback?'Кандидат (не подтверждён): '+fallback.join(' '):'Жертва не найдена за отведённое время';if(fallback){arrows=[fallback[0]];render()}}}catch{if(g===finderGen)$('finder').textContent='Поиск прерван'}};
-$('undo').onclick=()=>{let fen=game.fen();if(game.undo()){records=records.filter(r=>r.fen!==fen);last=game.history({verbose:true}).at(-1)||null;changed()}};$('flip').onclick=()=>{flipped=!flipped;render()};$('reset').onclick=()=>{game.reset();records=[];last=null;selected=null;changed()};$('analyse').onclick=analyse;for(let id of ['style','elo','depth','wa','ba'])$(id).onchange=analyse;
-function syncFen(){let rows=[];for(let y=8;y>=1;y--){let row='',empty=0;for(let f of files){let p=draft[f+y];if(!p){empty++;continue}if(empty){row+=empty;empty=0}row+=p.color==='w'?p.type.toUpperCase():p.type}if(empty)row+=empty;rows.push(row)}$('fen').value=rows.join('/')+' '+turn+' - - 0 1'}
-$('edit').onclick=()=>{editing=!editing;$('editor').hidden=!editing;if(editing){analysis.cancel();reviewer.cancel();finder.cancel();generation++;reviewGen++;finderGen++;draft={};for(let i=0;i<64;i++){let s=square(i),p=game.get(s);if(p)draft[s]=p}turn=game.turn();$('fen').value=game.fen();arrows=[]}render()};$('clear').onclick=()=>{draft={};syncFen();render()};$('turn').onclick=()=>{turn=turn==='w'?'b':'w';syncFen()};$('load').onclick=()=>{try{game.load($('fen').value);editing=false;$('editor').hidden=true;records=[];last=null;selected=null;changed()}catch(e){alert(e.message)}};render();$('status').textContent='Готово';if($('auto').checked)analyse();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+import { Chess } from './vendor/chess-1.4.0.js';
+import { Engine } from './engine.js?v=2.1.0';
+import { sound, unlockSound } from './sound.js?v=2.1.0';
+const $ = (id) => document.getElementById(id),
+  files = 'abcdefgh',
+  names = {
+    p: 'Пешка',
+    n: 'Конь',
+    b: 'Слон',
+    r: 'Ладья',
+    q: 'Ферзь',
+    k: 'Король',
+  },
+  values = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+let game = new Chess(),
+  flipped = false,
+  selected = null,
+  arrows = [],
+  last = null,
+  editing = false,
+  draft = {},
+  turn = 'w',
+  generation = 0,
+  reviewGen = 0,
+  finderGen = 0,
+  records = [], trail = [], reportGen = 0;
+try {
+  let s = JSON.parse(localStorage.getItem('chess-mobile'));
+  if (s) {
+    game.load(s.fen);
+    if (s.pgn) { const restored = new Chess(); restored.loadPgn(s.pgn); if (restored.fen() === s.fen) game = restored; }
+    trail = game.history({verbose:true});
+    last = trail.at(-1) || null;
+    records = Array.isArray(s.records) ? s.records : [];
+  }
+} catch {}
+function save() {
+  try {
+    localStorage.setItem(
+      'chess-mobile',
+      JSON.stringify({ fen: game.fen(), pgn: game.pgn(), records }),
+    );
+  } catch {
+    // A storage restriction must not prevent a move.
+  }
+}
+for (let i = 600; i <= 3000; i += 100) $('elo').add(new Option(i, i));
+$('elo').value = 2200;
+for (let i = 1; i <= 10; i++)
+  for (let id of ['wa', 'ba']) $(id).add(new Option(i, i));
+$('wa').value = $('ba').value = 4;
+$('palette').add(new Option('Ластик', 'erase'));
+for (const color of ['w', 'b']) {
+  for (const [type, name] of Object.entries(names)) {
+    $('palette').add(
+      new Option(
+        name + (color === 'w' ? ' · белые' : ' · чёрные'),
+        color === 'w' ? type.toUpperCase() : type,
+      ),
+    );
+  }
+}
+function square(i) {
+  let x = i % 8,
+    y = i >> 3;
+  return files[flipped ? 7 - x : x] + (flipped ? y + 1 : 8 - y);
+}
+function xy(s) {
+  let x = files.indexOf(s[0]),
+    y = 8 - Number(s[1]);
+  return flipped ? [7 - x, 7 - y] : [x, y];
+}
+function material(b, c = 'w') {
+  return b
+    .board()
+    .flat()
+    .reduce(
+      (a, p) => a + (p ? values[p.type] * (p.color === c ? 1 : -1) : 0),
+      0,
+    );
+}
+const board = $('board');
+const cells = Array.from({ length: 64 }, (_, index) => {
+  const cell = document.createElement('button');
+  cell.type = 'button';
+  cell.className = 'sq';
+  cell.classList.toggle('dark', ((index % 8) + (index >> 3)) % 2 !== 0);
+  cell.innerHTML =
+    '<img class="piece" alt="" draggable="false" hidden><span class="dot"></span>' +
+    (index % 8 === 0
+      ? '<span class="coord rank" aria-hidden="true"></span>'
+      : '') +
+    (index >= 56 ? '<span class="coord file" aria-hidden="true"></span>' : '');
+  cell.onclick = () => tap(square(index));
+  board.append(cell);
+  return cell;
+});
+const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+svg.setAttribute('class', 'arrows');
+svg.setAttribute('viewBox', '0 0 800 800');
+svg.setAttribute('aria-hidden', 'true');
+board.append(svg);
+let arrowKey;
+let activeAnimations = [];
+
+function render(move) {
+  if (move || editing) {
+    activeAnimations.forEach((animation) => animation.cancel());
+    activeAnimations = [];
+  }
+  const side = game.turn();
+  const check = !editing && game.isCheck();
+  const mate = check && game.isCheckmate();
+  const legal = new Set(
+    !editing && selected
+      ? game.moves({ square: selected, verbose: true }).map((move) => move.to)
+      : [],
+  );
+  cells.forEach((cell, index) => {
+    const s = square(index);
+    const piece = editing ? draft[s] : game.get(s);
+    const image = cell.firstElementChild;
+    cell.dataset.square = s;
+    cell.classList.toggle(
+      'last',
+      !editing && (s === last?.from || s === last?.to),
+    );
+    cell.classList.toggle('selected', !editing && s === selected);
+    cell.classList.toggle(
+      'check',
+      check && piece?.type === 'k' && piece.color === side,
+    );
+    cell.classList.toggle(
+      'winner',
+      mate && piece?.type === 'k' && piece.color !== side,
+    );
+    cell.classList.toggle('legal', legal.has(s));
+    cell.classList.toggle('occupied', Boolean(piece));
+    cell.setAttribute(
+      'aria-label',
+      piece
+        ? s +
+            ', ' +
+            names[piece.type] +
+            (piece.color === 'w' ? ', белые' : ', чёрные')
+        : s,
+    );
+    cell.setAttribute('aria-pressed', String(!editing && s === selected));
+    image.hidden = !piece;
+    if (piece) {
+      const src = './assets/' + piece.color + piece.type + '.svg';
+      if (image.getAttribute('src') !== src) image.src = src;
+    }
+    const rank = cell.querySelector('.rank');
+    const file = cell.querySelector('.file');
+    if (rank) rank.textContent = s[1];
+    if (file) file.textContent = s[0];
+  });
+  if (move && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    animatePiece(move.from, move.to);
+    if (move.flags.includes('k'))
+      animatePiece('h' + move.to[1], 'f' + move.to[1]);
+    if (move.flags.includes('q'))
+      animatePiece('a' + move.to[1], 'd' + move.to[1]);
+  }
+  drawArrows();
+  const n = material(game);
+  $('turn-label').textContent = editing
+    ? 'Редактор позиции'
+    : mate
+      ? 'Мат'
+      : side === 'w'
+        ? 'Ход белых'
+        : 'Ход чёрных';
+  $('material').textContent = editing
+    ? ''
+    : n
+      ? (n > 0 ? 'Белые +' : 'Чёрные +') + Math.abs(n)
+      : 'Материал равен';
+  $('undo').disabled = !last || editing;
+  $('reset').disabled = editing;
+  $('analyse').disabled = editing;
+  $('find').disabled = editing;
+  renderStats();
+}
+
+function animatePiece(from, to) {
+  const [x, y] = xy(from);
+  const [a, b] = xy(to);
+  const image = cells[b * 8 + a].firstElementChild;
+  const cell = image.parentElement;
+  if (!image.animate) return;
+  cell.classList.add('moving');
+  const animation = image.animate(
+    [
+      {
+        transform:
+          'translate(' +
+          ((x - a) * 100) / 0.9 +
+          '%, ' +
+          ((y - b) * 100) / 0.9 +
+          '%)',
+      },
+      { transform: 'none' },
+    ],
+    { duration: 175, easing: 'cubic-bezier(.2,.7,.3,1)' },
+  );
+  activeAnimations.push(animation);
+  function cleanup() {
+    cell.classList.remove('moving');
+    activeAnimations = activeAnimations.filter((item) => item !== animation);
+  }
+  animation.onfinish = animation.oncancel = cleanup;
+}
+
+function drawArrows() {
+  const style = $('style').value;
+  const key = [flipped, style, ...arrows].join(',');
+  if (arrowKey === key) return;
+  arrowKey = key;
+  const markup = [];
+  arrows.forEach((m, i) => {
+    let [x, y] = xy(m.slice(0, 2)),
+      [a, b] = xy(m.slice(2, 4));
+    x = x * 100 + 50;
+    y = y * 100 + 50;
+    a = a * 100 + 50;
+    b = b * 100 + 50;
+    let angle = Math.atan2(b - y, a - x),
+      c =
+        $('style').value === 'Engine'
+          ? i
+            ? '#ffaf00'
+            : '#aa46ff'
+          : i
+            ? '#5aa5dc'
+            : '#2dcd96';
+    markup.push(
+      `<g><path d="M${x} ${y} L${a - 22 * Math.cos(angle)} ${b - 22 * Math.sin(angle)}" stroke="${c}" stroke-width="15" opacity=".8"/><path d="M${a} ${b} L${a - 35 * Math.cos(angle - 0.5)} ${b - 35 * Math.sin(angle - 0.5)} L${a - 35 * Math.cos(angle + 0.5)} ${b - 35 * Math.sin(angle + 0.5)} Z" fill="${c}"/></g>`,
+    );
+  });
+  svg.innerHTML = markup.join('');
+}
+
+const categories = ['Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Miss','Blunder'];
+const iconColors = ['#26b9c6','#598ac4','#81b64c','#96bc70','#839e65','#e5b52d','#e58b35','#d65c66','#d64b4b'];
+const symbols = ['!!','!','★','✓','✓','?!','?','×','??'];
+function badge(category) {
+  const i = categories.indexOf(category), el = document.createElement('span');
+  el.className = 'move-badge'; el.style.background = iconColors[i] || '#777';
+  el.textContent = symbols[i] || '…'; el.title = category; return el;
+}
+function renderStats() {
+  const box = $('stats'); box.replaceChildren();
+  for (const label of ['Класс','Белые','Чёрные']) { const el=document.createElement('strong'); el.textContent=label; box.append(el); }
+  for (const k of categories) {
+    const label=document.createElement('span'); label.append(badge(k),document.createTextNode(' '+k)); box.append(label);
+    for(const c of ['w','b']) { const n=document.createElement('span'); n.textContent=records.filter(r=>r.color===c&&r.category===k).length; box.append(n); }
+  }
+  for(const cell of cells) cell.querySelector('.board-badge')?.remove();
+  const r=records.find(r=>r.ply===game.history().length && r.fen===game.fen());
+  if(!editing && last && r) { const cell=cells.find(c=>c.dataset.square===last.to); const el=badge(r.category); el.classList.add('board-badge'); cell?.append(el); }
+}
+function tap(s) {
+  if (editing) {
+    let p = $('palette').value;
+    if (p === 'erase') delete draft[s];
+    else
+      draft[s] = {
+        type: p.toLowerCase(),
+        color: p === p.toUpperCase() ? 'w' : 'b',
+      };
+    syncFen();
+    render();
+    return;
+  }
+  let m =
+    selected &&
+    game.moves({ square: selected, verbose: true }).filter((m) => m.to === s);
+  if (m?.length) {
+    unlockSound();
+    if (m.length > 1) {
+      promote(m);
+      return;
+    }
+    play(m[0]);
+    return;
+  }
+  selected = game.get(s)?.color === game.turn() ? s : null;
+  render();
+}
+
+function promote(moves) {
+  const dialog = $('promotion');
+  const choices = $('promotion-choices');
+  choices.replaceChildren();
+  for (const move of moves) {
+    const button = document.createElement('button');
+    const img = document.createElement('img');
+    img.src = './assets/' + move.color + move.promotion + '.svg';
+    img.alt = names[move.promotion];
+    button.type = 'button';
+    button.append(img);
+    button.onclick = () => {
+      dialog.close();
+      unlockSound();
+      play(move);
+    };
+    choices.append(button);
+  }
+  dialog.showModal();
+}
+
+function play(choice) {
+  let before = game.fen();
+  last = game.move(choice);
+  trail = game.history({verbose:true});
+  selected = null;
+  sound(
+    game.isCheckmate()
+      ? 'mate'
+      : game.isCheck()
+        ? 'check'
+        : last.captured
+          ? 'capture'
+          : 'move',
+  );
+  if (last.captured && game.isCheck()) sound('capture');
+  changed(last);
+  review(before, last);
+}
+const reportEngine = new Engine();
+const analysis = new Engine(),
+  reviewer = new Engine(),
+  finder = new Engine();
+const uci = (m) => m.from + m.to + (m.promotion || '');
+const moveU = (b, u) =>
+  b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+function changed(move) {
+  reportGen++; reportEngine.cancel(); $('game-report').textContent = ''; $('report-button').disabled=false;
+  generation++;
+  reviewGen++;
+  finderGen++;
+  analysis.cancel();
+  reviewer.cancel();
+  finder.cancel();
+  arrows = [];
+  $('finder').textContent = '';
+  $('review').textContent = '';
+  $('fill').style.width = '50%';
+  $('status').textContent = game.isGameOver() ? 'Партия завершена' : 'Готово';
+  save();
+  render(move);
+  if ($('auto').checked) analyse();
+}
+function numberSetting(id) {
+  const input = $(id);
+  const value = Number(input.value || input.defaultValue);
+  return Math.min(
+    Number(input.max),
+    Math.max(Number(input.min), Math.trunc(value)),
+  );
+}
+
+function humanScore(b, u, style) {
+  let c = b.turn(),
+    m = moveU(b, u),
+    center = ['d4', 'e4', 'd5', 'e5'];
+  let v = center.reduce((n, s) => n + b.attackers(s, c).length, 0) * 3;
+  let attack = (b.isCheck() ? 8 : 0) + (m.captured ? 3 : 0);
+  return style === 'Aggressive'
+    ? v * 0.3 + attack * 1.6
+    : style === 'Positional'
+      ? v * 1.3 + attack * 0.15
+      : v * 0.7 + attack * 0.5;
+}
+async function analyse() {
+  analysis.cancel();
+  let g = ++generation;
+  if (editing || game.isGameOver()) return;
+  arrows = [];
+  drawArrows();
+  let fen = game.fen(),
+    style = $('style').value,
+    count = +$(game.turn() === 'w' ? 'wa' : 'ba').value;
+  $('status').textContent = 'Анализ…';
+  try {
+    let r = await analysis.search(
+      fen,
+      Math.min(game.moves().length, style === 'Engine' ? count : 10),
+      style === 'Engine' ? 4000 : 500 + (3500 * (+$('elo').value - 600)) / 2400,
+      numberSetting('depth'),
+    );
+    if (g !== generation) return;
+    if (!r.length) throw new Error('Stockfish returned no lines');
+    let top = r[0],
+      cp = top.cp * (game.turn() === 'w' ? 1 : -1);
+    $('fill').style.width = 100 / (1 + Math.exp(-cp / 350)) + '%';
+    $('status').textContent =
+      top.mate !== null
+        ? 'Mate ' + top.mate
+        : (cp / 100).toFixed(2) + ' · depth ' + top.depth;
+    if (style !== 'Engine' && top.mate === null) {
+      let near = r.filter((x) => x.mate === null && top.cp - x.cp <= 18);
+      near.sort(
+        (a, b) =>
+          humanScore(new Chess(fen), b.pv[0], style) +
+          b.cp -
+          (humanScore(new Chess(fen), a.pv[0], style) + a.cp),
+      );
+      r = [...near, ...r.filter((x) => !near.includes(x))];
+    }
+    arrows = r.slice(0, count).map((x) => x.pv[0]);
+    render();
+  } catch (e) {
+    if (g === generation)
+      $('status').textContent = 'Stockfish не ответил. Запусти анализ ещё раз.';
+  }
+}
+function offered(b, u) {
+  let c = b.turn(),
+    p = b.get(u.slice(0, 2));
+  if (!p || 'pk'.includes(p.type)) return false;
+  let initial = material(b, c),
+    dest = u.slice(2, 4);
+  moveU(b, u);
+  return b
+    .moves({ verbose: true })
+    .filter((m) => m.to === dest && m.captured)
+    .some((m) => {
+      let t = new Chess(b.fen());
+      t.move(m);
+      if (initial - material(t, c) < 2) return false;
+      return !t
+        .moves({ verbose: true })
+        .filter((x) => x.to === dest && x.captured)
+        .some((x) => {
+          let z = new Chess(t.fen());
+          z.move(x);
+          return initial - material(z, c) < 1.8;
+        });
+    });
+}
+const ep = (x) => 1 / (1 + Math.exp(-x.cp / 350));
+function classify(best, played, sac) {
+  let loss = Math.max(0, ep(best) - ep(played));
+  if (
+    sac &&
+    loss <= 0.02 &&
+    (played.mate > 0 || (played.depth >= 18 && ep(played) >= 0.48))
+  )
+    return 'Brilliant';
+  if (best.pv[0] === played.pv[0]) return 'Best';
+  if (ep(best) >= 0.75 && ep(played) < 0.6 && loss >= 0.15) return 'Miss';
+  return loss < 0.02
+    ? 'Excellent'
+    : loss < 0.05
+      ? 'Good'
+      : loss < 0.1
+        ? 'Inaccuracy'
+        : loss < 0.2
+          ? 'Mistake'
+          : 'Blunder';
+}
+async function review(fen, m) {
+  let g = reviewGen;
+  $('review').textContent = 'Проверка хода…';
+  try {
+    let r = await reviewer.search(
+        fen,
+        2,
+        2500,
+        Math.max(18, numberSetting('depth')),
+      ),
+      u = uci(m);
+    if (g !== reviewGen) return;
+    if (!r.length) throw new Error('Stockfish returned no lines');
+    let p =
+      r.find((x) => x.pv[0] === u) ||
+      (
+        await reviewer.search(
+          fen,
+          1,
+          2500,
+          Math.max(18, numberSetting('depth')),
+          u,
+        )
+      )[0];
+    if (g !== reviewGen) return;
+    if (!p) throw new Error('Stockfish returned no move score');
+    let category = classify(r[0], p, offered(new Chess(fen), u));
+    if (
+      category === 'Best' &&
+      r[1] &&
+      ep(r[0]) - ep(r[1]) >= 0.15 &&
+      r[0].depth >= 18
+    )
+      category = 'Great';
+    records = records.filter(r=>r.ply!==game.history().length);
+    records.push({ color: m.color, category, fen: game.fen(), ply: game.history().length });
+    $('review').textContent = m.san + ' — ' + category;
+    if (category === 'Brilliant') sound('brilliant');
+    save();
+    renderStats();
+  } catch {
+    if (g === reviewGen) $('review').textContent = 'Не удалось оценить ход';
+  }
+}
+$('report-button').onclick = async () => {
+  const moves = game.history({verbose:true}), g=++reportGen, out=$('game-report');
+  if(editing || !moves.length) { out.textContent='Сначала сыграй хотя бы один ход.'; return; }
+  $('report-button').disabled=true; reviewer.cancel(); reviewGen++; analysis.cancel(); generation++;
+  const totals={w:[],b:[]}, updated=[];
+  try {
+    for(let i=0;i<moves.length;i++) {
+      if(g!==reportGen) return;
+      const m=moves[i], b=new Chess(m.before), u=uci(m);
+      out.textContent=`Анализ ${i+1} / ${moves.length}…`;
+      const lines=await reportEngine.search(m.before,Math.min(3,b.moves().length),900,18);
+      if(!lines.length) throw Error('Нет оценки');
+      const best=lines[0], played=lines.find(x=>x.pv[0]===u)||(await reportEngine.search(m.before,1,900,18,u))[0];
+      if(g!==reportGen) return; if(!played) throw Error('Нет оценки хода');
+      const loss=Math.max(0,ep(best)-ep(played));
+      let category=classify(best,played,offered(new Chess(m.before),u));
+      if(category==='Best' && lines[1] && ep(best)-ep(lines[1])>=.15 && best.depth>=18) category='Great';
+      totals[m.color].push({loss, cp:Math.max(0,best.cp-played.cp), top:best.pv[0]===u, near:loss<=.05});
+      updated.push({color:m.color,category,fen:m.after,ply:i+1});
+    }
+    records=updated; save(); renderStats(); out.replaceChildren();
+    for(const c of ['w','b']) {
+      const a=totals[c]; if(!a.length) continue;
+      const mean=k=>a.reduce((sum,x)=>sum+Number(x[k]),0)/a.length;
+      const block=document.createElement('div'); block.className='report-side';
+      block.textContent=`${c==='w'?'Белые':'Чёрные'} · ${a.length} ходов\nТочность (оценка): ${(100*(1-mean('loss'))).toFixed(1)}%\nСовпадение с первым ходом движка: ${(100*mean('top')).toFixed(0)}%\nБлизкие к лучшему: ${(100*mean('near')).toFixed(0)}%\nСредняя потеря ожидаемого результата: ${(100*mean('loss')).toFixed(1)} п.п.`; out.append(block);
+    }
+    const note=document.createElement('small'); note.textContent='Реалистичность: по этим показателям нельзя определить, человек ли играл. Для вероятностей человеческих ходов нужна модель наподобие Maia. Точность — собственная приближённая метрика, не Chess.com.'; out.append(note);
+  } catch(e) { if(g===reportGen) out.textContent='Анализ не завершён: '+e.message; }
+  finally { if(g===reportGen) { $('report-button').disabled=false; if($('auto').checked) analyse(); } }
+};
+$('find').onclick = async () => {
+  unlockSound();
+  finder.cancel();
+  let g = ++finderGen,
+    deadline = Date.now() + 1000 * numberSetting('budget'),
+    c = $('side').value,
+    front = [{ fen: game.fen(), line: [], cost: 0 }],
+    fallback = null;
+  $('finder').textContent = 'Поиск…';
+  try {
+    for (
+      let i = 0;
+      i < 2 * numberSetting('horizon') && front.length && Date.now() < deadline;
+      i++
+    ) {
+      let next = [];
+      for (let n of front) {
+        if (g !== finderGen || Date.now() >= deadline) break;
+        let b = new Chess(n.fen);
+        if (b.isGameOver()) continue;
+        let r = await finder.search(
+          n.fen,
+          Math.min(b.moves().length, b.turn() === c ? 6 : 2),
+          Math.min(500, Math.max(50, deadline - Date.now())),
+          16,
+        );
+        if (!r.length) continue;
+        for (let p of r) {
+          let loss = ep(r[0]) - ep(p);
+          if (loss > 0.06) continue;
+          let u = p.pv[0],
+            line = [...n.line, u];
+          if (b.turn() === c && offered(new Chess(n.fen), u)) {
+            fallback ??= line;
+            if (Date.now() < deadline) {
+              let rr = await finder.search(
+                n.fen,
+                2,
+                Math.min(2000, Math.max(50, deadline - Date.now())),
+                22,
+              );
+              let pp = rr.find((x) => x.pv[0] === u);
+              if (!pp && Date.now() < deadline)
+                pp = (
+                  await finder.search(
+                    n.fen,
+                    1,
+                    Math.min(2000, Math.max(50, deadline - Date.now())),
+                    22,
+                    u,
+                  )
+                )[0];
+              if (
+                pp &&
+                rr.length &&
+                classify(rr[0], pp, true) === 'Brilliant'
+              ) {
+                if (g !== finderGen) return;
+                $('finder').textContent = 'Verified !! ' + line.join(' ');
+                arrows = [line[0]];
+                sound('brilliant');
+                render();
+                return;
+              }
+            }
+          }
+          let child = new Chess(n.fen);
+          moveU(child, u);
+          next.push({ fen: child.fen(), line, cost: n.cost + loss });
+        }
+      }
+      front = next.sort((a, b) => a.cost - b.cost).slice(0, 4);
+    }
+    if (g === finderGen) {
+      $('finder').textContent = fallback
+        ? 'Кандидат (не подтверждён): ' + fallback.join(' ')
+        : 'Жертва не найдена за отведённое время';
+      if (fallback) {
+        arrows = [fallback[0]];
+        render();
+      }
+    }
+  } catch {
+    if (g === finderGen) $('finder').textContent = 'Поиск прерван';
+  }
+};
+$('undo').onclick = () => {
+  let fen = game.fen();
+  if (game.undo()) {
+    records = records.filter((r) => r.ply ? r.ply <= game.history().length : r.fen !== fen);
+    last = game.history({ verbose: true }).at(-1) || null;
+    changed();
+  }
+};
+$('flip').onclick = () => {
+  activeAnimations.forEach((animation) => animation.cancel());
+  flipped = !flipped;
+  render();
+};
+$('reset').onclick = () => {
+  game.reset();
+  records = [];
+  last = null;
+  selected = null;
+  changed();
+};
+$('analyse').onclick = analyse;
+for (const id of ['style', 'elo', 'depth', 'wa', 'ba'])
+  $(id).onchange = analyse;
+$('auto').onchange = () => {
+  if ($('auto').checked) analyse();
+  else if (analysis.pending) {
+    generation++;
+    analysis.cancel();
+    $('status').textContent = 'Автоанализ выключен';
+  }
+};
+function syncFen() {
+  let rows = [];
+  for (let y = 8; y >= 1; y--) {
+    let row = '',
+      empty = 0;
+    for (let f of files) {
+      let p = draft[f + y];
+      if (!p) {
+        empty++;
+        continue;
+      }
+      if (empty) {
+        row += empty;
+        empty = 0;
+      }
+      row += p.color === 'w' ? p.type.toUpperCase() : p.type;
+    }
+    if (empty) row += empty;
+    rows.push(row);
+  }
+  $('fen').value = rows.join('/') + ' ' + turn + ' - - 0 1';
+}
+$('edit').onclick = () => {
+  reportGen++; reportEngine.cancel(); $('report-button').disabled=false; $('game-report').textContent='';
+  editing = !editing;
+  $('editor').hidden = !editing;
+  $('edit').setAttribute('aria-expanded', String(editing));
+  if (editing) {
+    analysis.cancel();
+    reviewer.cancel();
+    finder.cancel();
+    generation++;
+    reviewGen++;
+    finderGen++;
+    draft = {};
+    for (let i = 0; i < 64; i++) {
+      let s = square(i),
+        p = game.get(s);
+      if (p) draft[s] = p;
+    }
+    turn = game.turn();
+    $('fen').value = game.fen();
+    $('editor-error').textContent = '';
+    $('review').textContent = '';
+    $('finder').textContent = '';
+    $('status').textContent = 'Редактирование позиции';
+    $('fill').style.width = '50%';
+    arrows = [];
+  } else {
+    $('status').textContent = game.isGameOver() ? 'Партия завершена' : 'Готово';
+    if ($('auto').checked) analyse();
+  }
+  render();
+};
+$('clear').onclick = () => {
+  draft = {};
+  syncFen();
+  render();
+};
+$('turn').onclick = () => {
+  turn = turn === 'w' ? 'b' : 'w';
+  syncFen();
+};
+$('load').onclick = () => {
+  try {
+    game.load($('fen').value.trim());
+    editing = false;
+    $('editor').hidden = true;
+    $('edit').setAttribute('aria-expanded', 'false');
+    records = [];
+    last = null;
+    selected = null;
+    changed();
+  } catch (e) {
+    $('editor-error').textContent = e.message;
+  }
+};
+render();
+$('status').textContent = 'Готово';
+if ($('auto').checked) analyse();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .register('./sw.js', { updateViaCache: 'none' })
+    .catch(() => {});
+}
