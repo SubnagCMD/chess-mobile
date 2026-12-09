@@ -282,7 +282,7 @@ function renderStats() {
   const elo=estimateElo(mine), acpl=mine.length?Math.round(mine.reduce((n,r)=>n+r.cp,0)/mine.length):'—';
   $("live-accuracy").textContent="Точность: "+accuracy+" · ACPL*: "+acpl+" · проверено "+mine.length+" / "+total;
   $("live-elo").textContent=elo===null?'Недостаточно данных':"≈ "+elo+(mine.length<20||mine.length<total?' · предварительно':'');
-  $("my-side").textContent = "Вы играете за " + (flipped ? "чёрных" : "белых");
+  $("my-side").textContent = $("play-mode").value === "free" ? "Свободная доска · обе стороны" : "Вы играете за " + (flipped ? "чёрных" : "белых");
   for (const block of document.querySelectorAll(".report-side[data-color]")) block.firstChild.textContent = sideLabel(block.dataset.color);
   const key=JSON.stringify([flipped,editing,last?.to,game.fen(),records]);
   if(key===statsKey) return; statsKey=key;
@@ -298,7 +298,7 @@ function renderStats() {
 }
 function tap(s) {
   if(ownPreview)return;
-  if (!editing && $('style').value === 'Human' && game.turn() !== mySide()) return;
+  if (!editing && $('play-mode').value === 'opponent' && $('style').value === 'Human' && game.turn() !== mySide()) return;
   if (editing) {
     let p = $('palette').value;
     if (p === 'erase') delete draft[s];
@@ -417,12 +417,12 @@ async function predictMaia(fen, elo, priorFens=trail.slice(-8).map(m=>m.before))
   return maiaModel.predict({fen,priorFens,selfElo:elo,oppoElo:elo,topK:0});
 }
 function closeOwnPreview(){
-  ownRequest++; ownPreview=null; $('own-review-info').textContent=''; $('own-review').textContent='Разобрать мой последний ход';
+  ownRequest++; ownPreview=null; $('own-review-info').textContent=''; $('own-review').textContent='Разобрать последний ход';
 }
 $('own-review').onclick=async()=>{
   if(ownPreview){closeOwnPreview();render();return;}
   if(editing)return;
-  const i=trail.findLastIndex(m=>m.color===mySide());
+  const i=$('play-mode').value==='free' ? trail.length-1 : trail.findLastIndex(m=>m.color===mySide());
   if(i<0){$('own-review-info').textContent='Сначала сделайте свой ход.';return;}
   const m=trail[i], g=++ownRequest, elo=+$('elo').value;
   $('own-review-info').textContent='Maia анализирует сыгранный ход…';
@@ -434,11 +434,11 @@ $('own-review').onclick=async()=>{
     const top=ranked.slice(0,+$(m.color==='w'?'wa':'ba').value), p=ranked.find(([u])=>u===uci(m))?.[1];
     ownPreview={board:b,move:m,arrows:top.map(([u])=>u)};
     const rec=records.find(r=>r.ply===i+1&&r.fen===m.after);
-    $('own-review-info').textContent='Ваш ход '+m.san+': '+(p==null?'нет вероятности':(100*p).toFixed(1)+'%')+' · Maia Elo '+elo+' · Stockfish: '+(rec?.category||'оценка ожидается')+' · '+top.map(([u,p])=>u+' '+(100*p).toFixed(1)+'%').join(' · ');
+    $('own-review-info').textContent='Сыгранный ход '+m.san+': '+(p==null?'нет вероятности':(100*p).toFixed(1)+'%')+' · Maia Elo '+elo+' · Stockfish: '+(rec?.category||'оценка ожидается')+' · '+top.map(([u,p])=>u+' '+(100*p).toFixed(1)+'%').join(' · ');
     $('own-review').textContent='Вернуться к партии';render();
   }catch(e){if(g===ownRequest)$('own-review-info').textContent='Ошибка Maia: '+e.message;}
 };
-$('maia-play').onclick=()=>{if($('style').value==='Human' && !editing && game.turn()!==mySide() && maiaFen===game.fen() && maiaChoices.length){const u=maiaChoices[0][0];play({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});}};
+$('maia-play').onclick=()=>{if($('play-mode').value==='opponent' && $('style').value==='Human' && !editing && game.turn()!==mySide() && maiaFen===game.fen() && maiaChoices.length){const u=maiaChoices[0][0];play({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});}};
 async function analyse() {
   if(reviewBusy||$('report-button').disabled) return;
   analysis.cancel();
@@ -467,7 +467,7 @@ async function analyse() {
         ? 'Mate ' + top.mate
         : (cp / 100).toFixed(2) + ' · depth ' + top.depth;
     if(style==='Human'){
-      if(game.turn()===mySide()){ $('maia-info').textContent='Ваш ход. Maia играет за другую сторону.'; render(); return; }
+      if($('play-mode').value==='free' || game.turn()===mySide()){ $('maia-info').textContent=$('play-mode').value==='free'?'Свободная доска: Maia разбирает уже сыгранные ходы кнопкой ниже.':'Ваш ход. Maia играет за другую сторону.'; render(); return; }
       $('maia-info').textContent='Maia 3 загружается…';
       try {const result=await predictMaia(fen,+$('elo').value); if(g!==generation||game.fen()!==fen||$('style').value!=='Human')return;
         const legal=new Set(game.moves({verbose:true}).map(uci));
@@ -715,6 +715,7 @@ $('reset').onclick = () => {
   changed();
 };
 $('analyse').onclick = analyse;
+$('play-mode').onchange=()=>{closeOwnPreview();generation++;analysis.cancel();arrows=[];maiaChoices=[];$('maia-play').hidden=true;selected=null;render();analyse();};
 for (const id of ['style', 'elo', 'depth', 'wa', 'ba'])
   $(id).onchange = analyse;
 $('auto').onchange = () => {

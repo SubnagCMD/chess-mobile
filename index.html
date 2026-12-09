@@ -12,19 +12,19 @@
     <link rel="icon" href="./logo.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="stylesheet" href="./style.css?v=2.6.0" />
-  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 12px) !important; }</style></head>
+  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 24px) !important; }</style></head>
   <body>
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>2.10 beta</span>
+      <span>2.11 beta</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
         <div class="board-heading">
           <span id="turn-label"></span><span id="material"></span>
         </div>
-        <p id="my-side" role="status"></p>
+        <label>Режим доски <select id="play-mode"><option value="free">Свободная доска — обе стороны</option><option value="opponent">Игра против Maia</option></select></label><p id="my-side" role="status"></p>
         <div id="board" aria-label="Клетки доски"></div>
         <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. ACPL* ограничен 600 cp; матовые ошибки учитываются условно.</small><div class="board-tools">
           <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
@@ -68,9 +68,9 @@
           <div id="eval" aria-hidden="true"><div id="fill"></div></div>
           <div class="settings">
             <label
-              >Стиль
+              >Движок / стиль
               <select id="style">
-                <option>Engine</option>
+                <option value="Engine">Engine — Stockfish</option>
                 <option value="Human">Human Mode</option>
                 <option>Aggressive</option>
                 <option>Positional</option>
@@ -94,7 +94,7 @@
             ></label>
           </div>
           <p id="maia-info" role="status"></p><button id="maia-play" hidden>Ход Maia</button><button id="analyse" class="primary full">Анализировать</button>
-          <button id="own-review" class="full">Разобрать мой последний ход</button><p id="own-review-info" role="status"></p><p id="review" class="feedback" role="status"></p>
+          <button id="own-review" class="full">Разобрать последний ход</button><p id="own-review-info" role="status"></p><p id="review" class="feedback" role="status"></p>
           <details open>
             <summary>Статистика ходов</summary>
             <div id="stats"></div>
@@ -124,7 +124,7 @@
           <p id="finder" class="feedback" role="status"></p>
         </section>
         <small
-          >Human Mode — локальная игра против Maia 3. Не используйте подсказки в онлайн-партиях.</small
+          >Human Mode — Maia 3. На свободной доске можно ходить за обе стороны и разбирать сыгранные ходы. Не используйте подсказки в онлайн-партиях.</small
         >
       </aside>
     </main>
@@ -135,6 +135,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=2.10.0"></script>
+    <script type="module" src="./app.js?v=2.11.0"></script>
   </body>
 </html>
