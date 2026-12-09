@@ -467,12 +467,12 @@ async function analyse() {
         ? 'Mate ' + top.mate
         : (cp / 100).toFixed(2) + ' · depth ' + top.depth;
     if(style==='Human'){
-      if($('play-mode').value==='free' || game.turn()===mySide()){ $('maia-info').textContent=$('play-mode').value==='free'?'Свободная доска: Maia разбирает уже сыгранные ходы кнопкой ниже.':'Ваш ход. Maia играет за другую сторону.'; render(); return; }
+      if($('play-mode').value==='opponent' && game.turn()===mySide()){ $('maia-info').textContent='Ваш ход. Maia играет за другую сторону.'; render(); return; }
       $('maia-info').textContent='Maia 3 загружается…';
       try {const result=await predictMaia(fen,+$('elo').value); if(g!==generation||game.fen()!==fen||$('style').value!=='Human')return;
         const legal=new Set(game.moves({verbose:true}).map(uci));
         maiaChoices=[...result.moves].filter(([u])=>legal.has(u)).sort((a,b)=>b[1]-a[1]).slice(0,count); maiaFen=fen;
-        arrows=maiaChoices.map(([u])=>u); $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(p*100).toFixed(1)+'%').join(' · '); $('maia-play').hidden=!maiaChoices.length; render();
+        arrows=maiaChoices.map(([u])=>u); $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(p*100).toFixed(1)+'%').join(' · '); $('maia-play').hidden=$('play-mode').value!=='opponent'||!maiaChoices.length; render();
       }catch(e){if(g===generation)$('maia-info').textContent='Ошибка Maia: '+e.message;}
       return;
     }
