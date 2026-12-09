@@ -12,12 +12,12 @@
     <link rel="icon" href="./logo.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="stylesheet" href="./style.css?v=2.6.0" />
-  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 24px) !important; }</style></head>
+  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 32px) !important; }</style></head>
   <body>
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>2.12 beta</span>
+      <span>2.15 beta</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
@@ -80,7 +80,7 @@
               >Elo
               <select id="elo"></select
             ></label>
-            <label
+            <label>Качество<select id="quality-preset"><option value="12">Быстро</option><option value="18" selected>Баланс</option><option value="22">Точно</option></select></label><label
               >Глубина
               <input id="depth" type="number" min="8" max="30" value="18"
             /></label>
@@ -94,35 +94,13 @@
             ></label>
           </div>
           <p id="maia-info" role="status"></p><button id="maia-play" hidden>Ход Maia</button><button id="analyse" class="primary full">Анализировать</button>
-          <button id="own-review" class="full">Разобрать последний ход</button><p id="own-review-info" role="status"></p><p id="review" class="feedback" role="status"></p>
+          <details><summary>Цвета стрелок · оценка Stockfish</summary><div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px"><span style="color:#20d5ef">● Brilliant</span><span style="color:#4285ed">● Great</span><span style="color:#81b64c">● Best</span><span style="color:#4ade80">● Excellent</span><span style="color:#a3a3a3">● Good</span><span style="color:#eab308">● Inaccuracy</span><span style="color:#f97316">● Mistake</span><span style="color:#e85b35">● Miss</span><span style="color:#ef4444">● Blunder</span></div></details><button id="own-review" class="full">Разобрать последний ход</button><p id="own-review-info" role="status"></p><p id="review" class="feedback" role="status"></p>
           <details open>
             <summary>Статистика ходов</summary>
             <div id="stats"></div>
           </details>
         </section>
         <section class="panel"><h2>Мини-анализ партии</h2><label>Объём анализа<select id="report-scope"><option value="game">Вся партия</option><option value="last">Последний ход</option></select></label><button id="report-button" class="primary full">Запустить анализ</button><div id="game-report" role="status"></div></section>
-        <section class="panel">
-          <h2>Brilliant Finder</h2>
-          <div class="settings finder-settings">
-            <label
-              >Сторона
-              <select id="side">
-                <option value="w">Белые</option>
-                <option value="b">Чёрные</option>
-              </select></label
-            >
-            <label
-              >Ходов
-              <input id="horizon" type="number" min="1" max="30" value="5"
-            /></label>
-            <label
-              >Секунд
-              <input id="budget" type="number" min="5" max="300" value="30"
-            /></label>
-          </div>
-          <button id="find" class="primary full">Найти жертву</button>
-          <p id="finder" class="feedback" role="status"></p>
-        </section>
         <small
           >Human Mode — Maia 3. На свободной доске Maia показывает вероятные ходы текущей стороны; можно ходить за обе стороны и разбирать сыгранные ходы. Не используйте подсказки в онлайн-партиях.</small
         >
@@ -135,6 +113,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=2.12.0"></script>
+    <script type="module" src="./app.js?v=2.15.0"></script>
   </body>
 </html>

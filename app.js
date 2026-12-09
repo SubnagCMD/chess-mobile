@@ -23,7 +23,6 @@ let game = new Chess(),
   turn = 'w',
   generation = 0,
   reviewGen = 0,
-  finderGen = 0,
   records = [], trail = [], reportGen = 0;
 try {
   let s = JSON.parse(localStorage.getItem('chess-mobile'));
@@ -53,9 +52,9 @@ function saveNow() {
 window.addEventListener('pagehide', saveNow);
 for (let i = 600; i <= 2600; i += 100) $('elo').add(new Option(i, i));
 $('elo').value = 2200;
-for (let i = 1; i <= 10; i++)
+for (let i = 1; i <= 3; i++)
   for (let id of ['wa', 'ba']) $(id).add(new Option(i, i));
-$('wa').value = $('ba').value = 4;
+$('wa').value = $('ba').value = 3;
 $('palette').add(new Option('Ластик', 'erase'));
 for (const color of ['w', 'b']) {
   for (const [type, name] of Object.entries(names)) {
@@ -224,7 +223,7 @@ function animatePiece(from, to) {
 
 function drawArrows() {
   const style = $('style').value;
-  const key = [flipped, style, ...(ownPreview ? ownPreview.arrows : arrows)].join(',');
+  const key = [flipped, style, JSON.stringify(ownPreview?.colors || arrowColors), ...(ownPreview ? ownPreview.arrows : arrows)].join(',');
   if (arrowKey === key) return;
   arrowKey = key;
   const markup = [];
@@ -244,6 +243,7 @@ function drawArrows() {
           : i
             ? '#5aa5dc'
             : '#2dcd96';
+    if (ownPreview) c = ownPreview.colors?.[m] || "#a3a3a3"; else if(arrowColors[m]) c=arrowColors[m];
     markup.push(
       `<g><path d="M${x} ${y} L${a - 22 * Math.cos(angle)} ${b - 22 * Math.sin(angle)}" stroke="${c}" stroke-width="15" opacity=".8"/><path d="M${a} ${b} L${a - 35 * Math.cos(angle - 0.5)} ${b - 35 * Math.sin(angle - 0.5)} L${a - 35 * Math.cos(angle + 0.5)} ${b - 35 * Math.sin(angle + 0.5)} Z" fill="${c}"/></g>`,
     );
@@ -252,7 +252,7 @@ function drawArrows() {
 }
 
 const categories = ['Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Miss','Blunder'];
-const iconColors = ['#26b9c6','#598ac4','#81b64c','#96bc70','#839e65','#e5b52d','#e58b35','#d65c66','#d64b4b'];
+const iconColors = ['#20d5ef','#4285ed','#81b64c','#4ade80','#a3a3a3','#eab308','#f97316','#e85b35','#ef4444'];
 const symbols = ['!!','!','★','✓','✓','?!','?','×','??'];
 function badge(category) {
   const i = categories.indexOf(category), el = document.createElement('span');
@@ -367,9 +367,19 @@ function play(choice) {
   scheduleReview();
 }
 const reportEngine = new Engine();
+const persistentKey='chess-evaluations-v215-sf18';
+const moveCache = new Map();
+try {const saved=JSON.parse(localStorage.getItem(persistentKey)||'[]');for(const [k,v] of saved.slice(-1500))if(typeof k==='string'&&v&&typeof v.category==='string')moveCache.set(k,v);}catch(e){}
+let cacheTimer;
+function flushCache(){try{localStorage.setItem(persistentKey,JSON.stringify([...moveCache]));}catch(e){}}
+addEventListener('pagehide',flushCache);
+let arrowColors={};
+const cacheKey = (fen,depth,u) => `${fen}|${depth}|${u}`;
+function remember(k,v){moveCache.delete(k);moveCache.set(k,v);if(moveCache.size>1500)moveCache.delete(moveCache.keys().next().value);clearTimeout(cacheTimer);cacheTimer=setTimeout(flushCache,500);}
+function scored(fen,u,lines,p,depth){const b=new Chess(fen), best=lines[0];let category=classify(best,p,offered(new Chess(fen),u));if(category==='Best'&&lines[1]&&ep(best)-ep(lines[1])>=.15&&best.depth>=18)category='Great';const v={category,...metrics(best,p,lines,b.moves().length),rawCp:best.mate===null&&p.mate===null?Math.max(0,best.cp-p.cp):null,top:best.pv[0]===u,eval:p.cp};remember(cacheKey(fen,depth,u),v);return v;}
+const previewEngine=new Engine();
 const analysis = new Engine(),
-  reviewer = new Engine(),
-  finder = new Engine();
+  reviewer = new Engine();
 const uci = (m) => m.from + m.to + (m.promotion || '');
 const moveU = (b, u) =>
   b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
@@ -377,11 +387,8 @@ function changed(move) {
   closeOwnPreview();
   reportGen++; reportEngine.cancel(); $('game-report').textContent = ''; $('report-button').disabled=false;
   generation++; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
-  finderGen++;
   analysis.cancel();
-  finder.cancel();
-  arrows = [];
-  $('finder').textContent = '';
+  arrows = []; arrowColors={};
   $('review').textContent = '';
   $('fill').style.width = '50%';
   $('status').textContent = game.isGameOver() ? 'Партия завершена' : 'Готово';
@@ -417,7 +424,7 @@ async function predictMaia(fen, elo, priorFens=trail.slice(-8).map(m=>m.before))
   return maiaModel.predict({fen,priorFens,selfElo:elo,oppoElo:elo,topK:0});
 }
 function closeOwnPreview(){
-  ownRequest++; ownPreview=null; $('own-review-info').textContent=''; $('own-review').textContent='Разобрать последний ход';
+  ownRequest++; previewEngine.cancel(); ownPreview=null; $('own-review-info').textContent=''; $('own-review').textContent='Разобрать последний ход';
 }
 $('own-review').onclick=async()=>{
   if(ownPreview){closeOwnPreview();render();return;}
@@ -432,7 +439,18 @@ $('own-review').onclick=async()=>{
     if(g!==ownRequest||trail[i]!==m||editing)return;
     const ranked=[...result.moves].filter(([u])=>legal.has(u)).sort((a,b)=>b[1]-a[1]);
     const top=ranked.slice(0,+$(m.color==='w'?'wa':'ba').value), p=ranked.find(([u])=>u===uci(m))?.[1];
-    ownPreview={board:b,move:m,arrows:top.map(([u])=>u)};
+    const depth=numberSetting('depth'), colors={};
+    let lines;
+    for(const [u] of top){
+      let v=moveCache.get(cacheKey(m.before,depth,u));
+      if(!v){
+        if(!lines){lines=await previewEngine.search(m.before,Math.min(3,legal.size),1200,depth);if(g!==ownRequest)return;if(!lines.length)throw Error('Нет оценки');for(const line of lines)scored(m.before,line.pv[0],lines,line,depth);}
+        v=moveCache.get(cacheKey(m.before,depth,u));
+        if(!v){const p=(await previewEngine.search(m.before,1,1200,depth,u))[0];if(g!==ownRequest)return;if(p)v=scored(m.before,u,lines,p,depth);}
+      }
+      colors[u]=iconColors[categories.indexOf(v?.category)]||'#a3a3a3';
+    }
+    ownPreview={board:b,move:m,arrows:top.map(([u])=>u),colors};
     const rec=records.find(r=>r.ply===i+1&&r.fen===m.after);
     $('own-review-info').textContent='Сыгранный ход '+m.san+': '+(p==null?'нет вероятности':(100*p).toFixed(1)+'%')+' · Maia Elo '+elo+' · Stockfish: '+(rec?.category||'оценка ожидается')+' · '+top.map(([u,p])=>u+' '+(100*p).toFixed(1)+'%').join(' · ');
     $('own-review').textContent='Вернуться к партии';render();
@@ -444,7 +462,7 @@ async function analyse() {
   analysis.cancel();
   let g = ++generation;
   if (editing || game.isGameOver()) return;
-  arrows = []; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
+  arrows = []; arrowColors={}; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
   drawArrows();
   let fen = game.fen(),
     style = $('style').value,
@@ -453,7 +471,7 @@ async function analyse() {
   try {
     let r = await analysis.search(
       fen,
-      Math.min(game.moves().length, style === 'Human' ? 1 : style === 'Engine' ? count : 10),
+      Math.min(game.moves().length, style === 'Human' ? Math.max(2,count) : style === 'Engine' ? Math.max(2,count) : 10),
       style === 'Engine' || style === 'Human' ? 4000 : 500 + (3500 * (+$('elo').value - 600)) / 2400,
       numberSetting('depth'),
     );
@@ -466,13 +484,22 @@ async function analyse() {
       top.mate !== null
         ? 'Mate ' + top.mate
         : (cp / 100).toFixed(2) + ' · depth ' + top.depth;
+    const depth=numberSetting('depth');
+    const baseline=r.slice();
+    for(const line of baseline){const u=line.pv[0];if(!moveCache.has(cacheKey(fen,depth,u)))scored(fen,u,baseline,line,depth);}
     if(style==='Human'){
       if($('play-mode').value==='opponent' && game.turn()===mySide()){ $('maia-info').textContent='Ваш ход. Maia играет за другую сторону.'; render(); return; }
       $('maia-info').textContent='Maia 3 загружается…';
       try {const result=await predictMaia(fen,+$('elo').value); if(g!==generation||game.fen()!==fen||$('style').value!=='Human')return;
         const legal=new Set(game.moves({verbose:true}).map(uci));
         maiaChoices=[...result.moves].filter(([u])=>legal.has(u)).sort((a,b)=>b[1]-a[1]).slice(0,count); maiaFen=fen;
-        arrows=maiaChoices.map(([u])=>u); $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(p*100).toFixed(1)+'%').join(' · '); $('maia-play').hidden=$('play-mode').value!=='opponent'||!maiaChoices.length; render();
+        const colors={};
+        for(const [u] of maiaChoices){
+          let v=moveCache.get(cacheKey(fen,depth,u));
+          if(!v){const p=(await analysis.search(fen,1,1200,depth,u))[0];if(g!==generation||game.fen()!==fen)return;if(p)v=scored(fen,u,baseline,p,depth);}
+          colors[u]=iconColors[categories.indexOf(v?.category)]||'#a3a3a3';
+        }
+        arrowColors=colors; arrows=maiaChoices.map(([u])=>u); $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(p*100).toFixed(1)+'%').join(' · '); $('maia-play').hidden=$('play-mode').value!=='opponent'||!maiaChoices.length; render();
       }catch(e){if(g===generation)$('maia-info').textContent='Ошибка Maia: '+e.message;}
       return;
     }
@@ -487,6 +514,7 @@ async function analyse() {
       r = [...near, ...r.filter((x) => !near.includes(x))];
     }
     arrows = r.slice(0, count).map((x) => x.pv[0]);
+    arrowColors=Object.fromEntries(arrows.map(u=>[u,iconColors[categories.indexOf(moveCache.get(cacheKey(fen,depth,u))?.category)]||'#a3a3a3']));
     render();
   } catch (e) {
     if (g === generation)
@@ -546,24 +574,19 @@ function scheduleReview(){
 async function drainReview(){
   if(reviewBusy||editing||$('report-button').disabled) return;
   const i=trail.findIndex((m,i)=>!records.some(r=>r.ply===i+1&&r.fen===m.after&&Number.isFinite(r.quality))&&!reviewFailed.has(m.before+uci(m)));
-  if(i<0){if($('auto').checked&&!analysis.pending&&!finder.pending) analyse();return;}
-  if(finder.pending){scheduleReview();return;}
+  if(i<0){if($('auto').checked&&!analysis.pending) analyse();return;}
   analysis.cancel(); generation++;
   const m=trail[i], fen=m.before, u=uci(m), g=reviewGen;
   reviewBusy=true;
   $('review').textContent='Проверка хода '+(i+1)+' / '+trail.length+'…';
   try{
-    const b=new Chess(fen), legal=b.moves().length;
-    const r=await reviewer.search(fen,Math.min(2,legal),1000,18);
-    if(!r.length) throw Error('Нет оценки');
-    const p=r.find(x=>x.pv[0]===u)||(await reviewer.search(fen,1,1000,18,u))[0];
-    if(!p) throw Error('Нет оценки хода');
+    const b=new Chess(fen), depth=numberSetting('depth');
+    let v=moveCache.get(cacheKey(fen,depth,u));
+    if(!v){const r=await reviewer.search(fen,Math.min(3,b.moves().length),1200,depth);if(!r.length)throw Error('Нет оценки');for(const p of r)scored(fen,p.pv[0],r,p,depth);v=moveCache.get(cacheKey(fen,depth,u));if(!v){const p=(await reviewer.search(fen,1,1200,depth,u))[0];if(!p)throw Error('Нет оценки хода');v=scored(fen,u,r,p,depth);}}
     if(g!==reviewGen||trail[i]!==m)return;
-    let category=classify(r[0],p,offered(b,u));
-    if(category==='Best'&&r[1]&&ep(r[0])-ep(r[1])>=.15&&r[0].depth>=18)category='Great';
     records=records.filter(r=>r.ply!==i+1);
-    records.push({color:m.color,category,...metrics(r[0],p,r,legal),fen:m.after,ply:i+1});
-    $('review').textContent=m.san+' — '+category;
+    records.push({color:m.color,...v,fen:m.after,ply:i+1});
+    $('review').textContent=m.san+' — '+v.category;
     save();renderStats();
   }catch(e){if(g===reviewGen&&trail[i]===m){reviewFailed.add(fen+u);$('review').textContent='Не удалось оценить '+m.san+'; доступен полный анализ.';}}
   finally{reviewBusy=false;scheduleReview();}
@@ -578,16 +601,18 @@ $('report-button').onclick = async () => {
       if(g!==reportGen) return;
       const m=moves[i], b=new Chess(m.before), u=uci(m);
       out.textContent=`Анализ ${i+1} / ${moves.length}…`;
-      const lines=await reportEngine.search(m.before,Math.min(3,b.moves().length),900,18);
-      if(!lines.length) throw Error('Нет оценки');
-      const best=lines[0], played=lines.find(x=>x.pv[0]===u)||(await reportEngine.search(m.before,1,900,18,u))[0];
-      if(g!==reportGen) return; if(!played) throw Error('Нет оценки хода');
-      const loss=Math.max(0,ep(best)-ep(played));
-      let category=classify(best,played,offered(new Chess(m.before),u));
-      if(category==='Best' && lines[1] && ep(best)-ep(lines[1])>=.15 && best.depth>=18) category='Great';
-      totals[m.color].push({loss, cp:best.mate===null && played.mate===null ? Math.max(0,best.cp-played.cp) : null, top:best.pv[0]===u, near:loss<=.05});
-      evaluation.push(Math.max(-1000,Math.min(1000,played.cp*(m.color==='w'?1:-1))));
-      updated.push({color:m.color,category,...metrics(best,played,lines,new Chess(m.before).moves().length),fen:m.after,ply:history.length-moves.length+i+1});
+      const depth=numberSetting('depth');
+      let v=moveCache.get(cacheKey(m.before,depth,u));
+      if(!v){
+        const lines=await reportEngine.search(m.before,Math.min(3,b.moves().length),1200,depth);
+        if(g!==reportGen)return;if(!lines.length)throw Error('Нет оценки');
+        for(const line of lines)scored(m.before,line.pv[0],lines,line,depth);
+        v=moveCache.get(cacheKey(m.before,depth,u));
+        if(!v){const played=(await reportEngine.search(m.before,1,1200,depth,u))[0];if(g!==reportGen)return;if(!played)throw Error('Нет оценки хода');v=scored(m.before,u,lines,played,depth);}
+      }
+      totals[m.color].push({loss:v.loss,cp:v.rawCp,top:v.top,near:v.loss<=.05});
+      evaluation.push(Math.max(-1000,Math.min(1000,v.eval*(m.color==='w'?1:-1))));
+      updated.push({color:m.color,...v,fen:m.after,ply:history.length-moves.length+i+1});
     }
     records= moves.length===history.length ? updated : [...records.filter(r=>r.ply!==history.length),...updated]; save(); renderStats(); out.replaceChildren();
     for(const c of [mySide(),flipped?'w':'b']) {
@@ -602,92 +627,6 @@ $('report-button').onclick = async () => {
   } catch(e) { if(g===reportGen) out.textContent='Анализ не завершён: '+e.message; }
   finally { if(g===reportGen) { $('report-button').disabled=false; scheduleReview(); } }
 };
-$('find').onclick = async () => {
-  unlockSound();
-  finder.cancel();
-  let g = ++finderGen,
-    deadline = Date.now() + 1000 * numberSetting('budget'),
-    c = $('side').value,
-    front = [{ fen: game.fen(), line: [], cost: 0 }],
-    fallback = null;
-  $('finder').textContent = 'Поиск…';
-  try {
-    for (
-      let i = 0;
-      i < 2 * numberSetting('horizon') && front.length && Date.now() < deadline;
-      i++
-    ) {
-      let next = [];
-      for (let n of front) {
-        if (g !== finderGen || Date.now() >= deadline) break;
-        let b = new Chess(n.fen);
-        if (b.isGameOver()) continue;
-        let r = await finder.search(
-          n.fen,
-          Math.min(b.moves().length, b.turn() === c ? 6 : 2),
-          Math.min(500, Math.max(50, deadline - Date.now())),
-          16,
-        );
-        if (!r.length) continue;
-        for (let p of r) {
-          let loss = ep(r[0]) - ep(p);
-          if (loss > 0.06) continue;
-          let u = p.pv[0],
-            line = [...n.line, u];
-          if (b.turn() === c && offered(new Chess(n.fen), u)) {
-            fallback ??= line;
-            if (Date.now() < deadline) {
-              let rr = await finder.search(
-                n.fen,
-                2,
-                Math.min(2000, Math.max(50, deadline - Date.now())),
-                22,
-              );
-              let pp = rr.find((x) => x.pv[0] === u);
-              if (!pp && Date.now() < deadline)
-                pp = (
-                  await finder.search(
-                    n.fen,
-                    1,
-                    Math.min(2000, Math.max(50, deadline - Date.now())),
-                    22,
-                    u,
-                  )
-                )[0];
-              if (
-                pp &&
-                rr.length &&
-                classify(rr[0], pp, true) === 'Brilliant'
-              ) {
-                if (g !== finderGen) return;
-                $('finder').textContent = 'Verified !! ' + line.join(' ');
-                arrows = [line[0]];
-                sound('brilliant');
-                render();
-                return;
-              }
-            }
-          }
-          let child = new Chess(n.fen);
-          moveU(child, u);
-          next.push({ fen: child.fen(), line, cost: n.cost + loss });
-        }
-      }
-      front = next.sort((a, b) => a.cost - b.cost).slice(0, 4);
-    }
-    if (g === finderGen) {
-      $('finder').textContent = fallback
-        ? 'Кандидат (не подтверждён): ' + fallback.join(' ')
-        : 'Жертва не найдена за отведённое время';
-      if (fallback) {
-        arrows = [fallback[0]];
-        render();
-      }
-    }
-  } catch {
-    if (g === finderGen) $('finder').textContent = 'Поиск прерван';
-  }
-};
 $('undo').onclick = () => {
   let fen = game.fen();
   if (game.undo()) {
@@ -701,7 +640,6 @@ $('flip').onclick = () => {
   closeOwnPreview();
   activeAnimations.forEach((animation) => animation.cancel());
   flipped = !flipped;
-  $("side").value = mySide();
   render();
   if($('style').value==='Human') analyse();
 };
@@ -715,9 +653,10 @@ $('reset').onclick = () => {
   changed();
 };
 $('analyse').onclick = analyse;
-$('play-mode').onchange=()=>{closeOwnPreview();generation++;analysis.cancel();arrows=[];maiaChoices=[];$('maia-play').hidden=true;selected=null;render();analyse();};
+$('play-mode').onchange=()=>{closeOwnPreview();generation++;analysis.cancel();arrows=[];arrowColors={};maiaChoices=[];$('maia-play').hidden=true;selected=null;render();analyse();};
 for (const id of ['style', 'elo', 'depth', 'wa', 'ba'])
   $(id).onchange = analyse;
+$('quality-preset').onchange=()=>{$('depth').value=$('quality-preset').value;analyse();};
 $('auto').onchange = () => {
   if ($('auto').checked) analyse();
   else if (analysis.pending) {
@@ -757,10 +696,8 @@ $('edit').onclick = () => {
   if (editing) {
     analysis.cancel();
     reviewer.cancel();
-    finder.cancel();
     generation++;
     reviewGen++;
-    finderGen++;
     draft = {};
     for (let i = 0; i < 64; i++) {
       let s = square(i),
@@ -771,10 +708,9 @@ $('edit').onclick = () => {
     $('fen').value = game.fen();
     $('editor-error').textContent = '';
     $('review').textContent = '';
-    $('finder').textContent = '';
     $('status').textContent = 'Редактирование позиции';
     $('fill').style.width = '50%';
-    arrows = [];
+    arrows = []; arrowColors={};
   } else {
     $('status').textContent = game.isGameOver() ? 'Партия завершена' : 'Готово';
     if ($('auto').checked) analyse();
