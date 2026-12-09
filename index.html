@@ -12,12 +12,12 @@
     <link rel="icon" href="./logo.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="stylesheet" href="./style.css?v=2.6.0" />
-  </head>
+  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 12px) !important; }</style></head>
   <body>
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>2.7 beta</span>
+      <span>2.9 beta</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
@@ -25,7 +25,7 @@
           <span id="turn-label"></span><span id="material"></span>
         </div>
         <p id="my-side" role="status"></p>
-        <div style="height:12px" aria-hidden="true"></div><div id="board" aria-label="Клетки доски"></div>
+        <div id="board" aria-label="Клетки доски"></div>
         <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. ACPL* ограничен 600 cp; матовые ошибки учитываются условно.</small><div class="board-tools">
           <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
           <button id="reset">Новая игра</button
@@ -93,14 +93,14 @@
               <select id="ba"></select
             ></label>
           </div>
-          <button id="analyse" class="primary full">Анализировать</button>
+          <p id="maia-info" role="status"></p><button id="maia-play" hidden>Ход Maia</button><button id="analyse" class="primary full">Анализировать</button>
           <p id="review" class="feedback" role="status"></p>
           <details open>
             <summary>Статистика ходов</summary>
             <div id="stats"></div>
           </details>
         </section>
-        <section class="panel"><h2>Maia 3 · разбор завершённой партии</h2><label>Elo <output id="maia-elo-value">2500</output><input id="maia-elo" type="range" min="600" max="2600" step="100" value="2500"></label><label>Полуход (пусто = последний)<input id="maia-ply" type="number" min="1" placeholder="Последний"></label><button id="maia-review" class="primary full">Показать 4 хода Maia</button><div id="maia-result" role="status"></div></section><section class="panel"><h2>Мини-анализ партии</h2><label>Объём анализа<select id="report-scope"><option value="game">Вся партия</option><option value="last">Последний ход</option></select></label><button id="report-button" class="primary full">Запустить анализ</button><div id="game-report" role="status"></div></section>
+        <section class="panel"><h2>Мини-анализ партии</h2><label>Объём анализа<select id="report-scope"><option value="game">Вся партия</option><option value="last">Последний ход</option></select></label><button id="report-button" class="primary full">Запустить анализ</button><div id="game-report" role="status"></div></section>
         <section class="panel">
           <h2>Brilliant Finder</h2>
           <div class="settings finder-settings">
@@ -124,7 +124,7 @@
           <p id="finder" class="feedback" role="status"></p>
         </section>
         <small
-          >Human Mode использует эвристику. Оценка ходов приблизительна.</small
+          >Human Mode — локальная игра против Maia 3. Не используйте подсказки в онлайн-партиях.</small
         >
       </aside>
     </main>
@@ -135,6 +135,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=2.7.0"></script>
+    <script type="module" src="./app.js?v=2.9.0"></script>
   </body>
 </html>

@@ -1,4 +1,4 @@
-import { installMaiaReview } from './maia-review.js';
+import { Maia3 } from './maia/lib/index.web.js';
 import { Chess } from './vendor/chess-1.4.0.js';
 import { Engine } from './engine.js?v=2.6.0';
 import { sound, unlockSound } from './sound.js?v=2.6.0';
@@ -51,7 +51,7 @@ function saveNow() {
   }
 }
 window.addEventListener('pagehide', saveNow);
-for (let i = 600; i <= 3000; i += 100) $('elo').add(new Option(i, i));
+for (let i = 600; i <= 2600; i += 100) $('elo').add(new Option(i, i));
 $('elo').value = 2200;
 for (let i = 1; i <= 10; i++)
   for (let id of ['wa', 'ba']) $(id).add(new Option(i, i));
@@ -295,6 +295,7 @@ function renderStats() {
   if(!editing && last && r) { const cell=cells.find(c=>c.dataset.square===last.to); const el=badge(r.category); el.classList.add('board-badge'); cell?.append(el); }
 }
 function tap(s) {
+  if (!editing && $('style').value === 'Human' && game.turn() !== mySide()) return;
   if (editing) {
     let p = $('palette').value;
     if (p === 'erase') delete draft[s];
@@ -371,7 +372,7 @@ const moveU = (b, u) =>
   b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 function changed(move) {
   reportGen++; reportEngine.cancel(); $('game-report').textContent = ''; $('report-button').disabled=false;
-  generation++;
+  generation++; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
   finderGen++;
   analysis.cancel();
   finder.cancel();
@@ -405,12 +406,19 @@ function humanScore(b, u, style) {
       ? v * 1.3 + attack * 0.15
       : v * 0.7 + attack * 0.5;
 }
+let maiaModel, maiaLoad, maiaChoices=[], maiaFen='';
+async function predictMaia(fen, elo) {
+  if (!maiaLoad) maiaLoad=(async()=>{ const m=new Maia3({variant:'5m',url:new URL('./maia/maia3_5m.onnx',import.meta.url).href,wasmPaths:new URL('./maia/',import.meta.url).href,numThreads:1,topK:0}); await m.load(); return m; })().catch(e=>{maiaLoad=null;throw e;});
+  maiaModel=await maiaLoad;
+  return maiaModel.predict({fen,priorFens:trail.slice(-8).map(m=>m.before),selfElo:elo,oppoElo:elo,topK:0});
+}
+$('maia-play').onclick=()=>{if($('style').value==='Human' && !editing && game.turn()!==mySide() && maiaFen===game.fen() && maiaChoices.length){const u=maiaChoices[0][0];play({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});}};
 async function analyse() {
   if(reviewBusy||$('report-button').disabled) return;
   analysis.cancel();
   let g = ++generation;
   if (editing || game.isGameOver()) return;
-  arrows = [];
+  arrows = []; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
   drawArrows();
   let fen = game.fen(),
     style = $('style').value,
@@ -419,8 +427,8 @@ async function analyse() {
   try {
     let r = await analysis.search(
       fen,
-      Math.min(game.moves().length, style === 'Engine' ? count : 10),
-      style === 'Engine' ? 4000 : 500 + (3500 * (+$('elo').value - 600)) / 2400,
+      Math.min(game.moves().length, style === 'Human' ? 1 : style === 'Engine' ? count : 10),
+      style === 'Engine' || style === 'Human' ? 4000 : 500 + (3500 * (+$('elo').value - 600)) / 2400,
       numberSetting('depth'),
     );
     if (g !== generation) return;
@@ -432,6 +440,16 @@ async function analyse() {
       top.mate !== null
         ? 'Mate ' + top.mate
         : (cp / 100).toFixed(2) + ' · depth ' + top.depth;
+    if(style==='Human'){
+      if(game.turn()===mySide()){ $('maia-info').textContent='Ваш ход. Maia играет за другую сторону.'; render(); return; }
+      $('maia-info').textContent='Maia 3 загружается…';
+      try {const result=await predictMaia(fen,+$('elo').value); if(g!==generation||game.fen()!==fen||$('style').value!=='Human')return;
+        const legal=new Set(game.moves({verbose:true}).map(uci));
+        maiaChoices=[...result.moves].filter(([u])=>legal.has(u)).sort((a,b)=>b[1]-a[1]).slice(0,count); maiaFen=fen;
+        arrows=maiaChoices.map(([u])=>u); $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(p*100).toFixed(1)+'%').join(' · '); $('maia-play').hidden=!maiaChoices.length; render();
+      }catch(e){if(g===generation)$('maia-info').textContent='Ошибка Maia: '+e.message;}
+      return;
+    }
     if (style !== 'Engine' && top.mate === null) {
       let near = r.filter((x) => x.mate === null && top.cp - x.cp <= 18);
       near.sort(
@@ -658,6 +676,7 @@ $('flip').onclick = () => {
   flipped = !flipped;
   $("side").value = mySide();
   render();
+  if($('style').value==='Human') analyse();
 };
 $('reset').onclick = () => {
   reviewGen++; reviewer.cancel(); reviewFailed.clear();
@@ -768,4 +787,4 @@ if ('serviceWorker' in navigator) {
     .catch(() => {});
 }
 
-installMaiaReview(()=>game);
+
