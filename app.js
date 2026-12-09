@@ -1,6 +1,6 @@
 import { Chess } from './vendor/chess-1.4.0.js';
-import { Engine } from './engine.js?v=2.5.0';
-import { sound, unlockSound } from './sound.js?v=2.5.0';
+import { Engine } from './engine.js?v=2.6.0';
+import { sound, unlockSound } from './sound.js?v=2.6.0';
 const $ = (id) => document.getElementById(id),
   files = 'abcdefgh',
   names = {
@@ -259,16 +259,26 @@ function badge(category) {
 const mySide = () => flipped ? "b" : "w";
 const sideLabel = c => (c === mySide() ? "Вы" : "Соперник") + (c === "w" ? " (белые)" : " (чёрные)");
 // Uncalibrated training estimate, not a measured rating.
-function estimateElo(loss) {
-  return Math.round(Math.max(100, Math.min(2800, 2800 - 8500 * loss)) / 50) * 50;
+function metrics(best, played, lines, legal) {
+  const cp = best.mate === null && played.mate === null ? Math.min(600, Math.max(0,best.cp-played.cp)) : best.mate > 0 && !(played.mate > 0) || played.mate < 0 && !(best.mate < 0) ? 600 : 0;
+  const loss = Math.max(0,ep(best)-ep(played));
+  return {cp,loss,legal,quality: Math.max(0,1-Math.max(loss*2.5,Math.sqrt(cp/600)))};
+}
+function estimateElo(rows) {
+  const a=rows.filter(r=>r.legal>1 && Number.isFinite(r.quality));
+  if(a.length<5) return null;
+  const mean=k=>a.reduce((n,r)=>n+r[k],0)/a.length;
+  const severe=a.filter(r=>r.cp>=200 || r.loss>=.2).length/a.length;
+  return Math.round(Math.max(100,Math.min(2800,2800-2200*(1-mean('quality'))-1200*severe-5*mean('cp')))/50)*50;
 }
 let statsKey = "";
 function renderStats() {
-  const mine=records.filter(r=>r.color===mySide() && Number.isFinite(r.loss));
-  const accuracy=mine.length ? (100*(1-mine.reduce((sum,r)=>sum+r.loss,0)/mine.length)).toFixed(1)+"%" : "—";
-  $("live-accuracy").textContent="Точность за партию: "+accuracy+" · оценено ходов: "+mine.length;
-  const meanLoss = mine.length ? mine.reduce((sum,r)=>sum+r.loss,0)/mine.length : 0;
-  $("live-elo").textContent = mine.length ? "≈ " + estimateElo(meanLoss) + (mine.length < 10 ? " · предварительно" : "") : "—";
+  const mine=records.filter(r=>r.color===mySide() && Number.isFinite(r.quality));
+  const total=trail.filter(m=>m.color===mySide()).length;
+  const accuracy=mine.length ? (100*mine.reduce((sum,r)=>sum+r.quality,0)/mine.length).toFixed(1)+"%" : "—";
+  const elo=estimateElo(mine), acpl=mine.length?Math.round(mine.reduce((n,r)=>n+r.cp,0)/mine.length):'—';
+  $("live-accuracy").textContent="Точность: "+accuracy+" · ACPL*: "+acpl+" · проверено "+mine.length+" / "+total;
+  $("live-elo").textContent=elo===null?'Недостаточно данных':"≈ "+elo+(mine.length<20||mine.length<total?' · предварительно':'');
   $("my-side").textContent = "Вы играете за " + (flipped ? "чёрных" : "белых");
   for (const block of document.querySelectorAll(".report-side[data-color]")) block.firstChild.textContent = sideLabel(block.dataset.color);
   const key=JSON.stringify([flipped,editing,last?.to,game.fen(),records]);
@@ -349,7 +359,7 @@ function play(choice) {
   );
   if (last.captured && game.isCheck()) sound('capture');
   changed(last);
-  review(before, last);
+  scheduleReview();
 }
 const reportEngine = new Engine();
 const analysis = new Engine(),
@@ -361,10 +371,8 @@ const moveU = (b, u) =>
 function changed(move) {
   reportGen++; reportEngine.cancel(); $('game-report').textContent = ''; $('report-button').disabled=false;
   generation++;
-  reviewGen++;
   finderGen++;
   analysis.cancel();
-  reviewer.cancel();
   finder.cancel();
   arrows = [];
   $('finder').textContent = '';
@@ -373,7 +381,7 @@ function changed(move) {
   $('status').textContent = game.isGameOver() ? 'Партия завершена' : 'Готово';
   save();
   render(move);
-  if ($('auto').checked) analyse();
+  scheduleReview();
 }
 function numberSetting(id) {
   const input = $(id);
@@ -397,6 +405,7 @@ function humanScore(b, u, style) {
       : v * 0.7 + attack * 0.5;
 }
 async function analyse() {
+  if(reviewBusy||$('report-button').disabled) return;
   analysis.cancel();
   let g = ++generation;
   if (editing || game.isGameOver()) return;
@@ -484,49 +493,35 @@ function classify(best, played, sac) {
           ? 'Mistake'
           : 'Blunder';
 }
-async function review(fen, m) {
-  let g = reviewGen;
-  $('review').textContent = 'Проверка хода…';
-  try {
-    let r = await reviewer.search(
-        fen,
-        2,
-        2500,
-        Math.max(18, numberSetting('depth')),
-      ),
-      u = uci(m);
-    if (g !== reviewGen) return;
-    if (!r.length) throw new Error('Stockfish returned no lines');
-    let p =
-      r.find((x) => x.pv[0] === u) ||
-      (
-        await reviewer.search(
-          fen,
-          1,
-          2500,
-          Math.max(18, numberSetting('depth')),
-          u,
-        )
-      )[0];
-    if (g !== reviewGen) return;
-    if (!p) throw new Error('Stockfish returned no move score');
-    let category = classify(r[0], p, offered(new Chess(fen), u));
-    if (
-      category === 'Best' &&
-      r[1] &&
-      ep(r[0]) - ep(r[1]) >= 0.15 &&
-      r[0].depth >= 18
-    )
-      category = 'Great';
-    records = records.filter(r=>r.ply!==game.history().length);
-    records.push({ color: m.color, category, loss: Math.max(0,ep(r[0])-ep(p)), fen: game.fen(), ply: game.history().length });
-    $('review').textContent = m.san + ' — ' + category;
-    if (category === 'Brilliant') sound('brilliant');
-    save();
-    renderStats();
-  } catch {
-    if (g === reviewGen) $('review').textContent = 'Не удалось оценить ход';
-  }
+let reviewBusy=false, reviewTimer, reviewFailed=new Set();
+function scheduleReview(){
+  clearTimeout(reviewTimer);
+  reviewTimer=setTimeout(drainReview,180);
+}
+async function drainReview(){
+  if(reviewBusy||editing||$('report-button').disabled) return;
+  const i=trail.findIndex((m,i)=>!records.some(r=>r.ply===i+1&&r.fen===m.after&&Number.isFinite(r.quality))&&!reviewFailed.has(m.before+uci(m)));
+  if(i<0){if($('auto').checked&&!analysis.pending&&!finder.pending) analyse();return;}
+  if(finder.pending){scheduleReview();return;}
+  analysis.cancel(); generation++;
+  const m=trail[i], fen=m.before, u=uci(m), g=reviewGen;
+  reviewBusy=true;
+  $('review').textContent='Проверка хода '+(i+1)+' / '+trail.length+'…';
+  try{
+    const b=new Chess(fen), legal=b.moves().length;
+    const r=await reviewer.search(fen,Math.min(2,legal),1000,18);
+    if(!r.length) throw Error('Нет оценки');
+    const p=r.find(x=>x.pv[0]===u)||(await reviewer.search(fen,1,1000,18,u))[0];
+    if(!p) throw Error('Нет оценки хода');
+    if(g!==reviewGen||trail[i]!==m)return;
+    let category=classify(r[0],p,offered(b,u));
+    if(category==='Best'&&r[1]&&ep(r[0])-ep(r[1])>=.15&&r[0].depth>=18)category='Great';
+    records=records.filter(r=>r.ply!==i+1);
+    records.push({color:m.color,category,...metrics(r[0],p,r,legal),fen:m.after,ply:i+1});
+    $('review').textContent=m.san+' — '+category;
+    save();renderStats();
+  }catch(e){if(g===reviewGen&&trail[i]===m){reviewFailed.add(fen+u);$('review').textContent='Не удалось оценить '+m.san+'; доступен полный анализ.';}}
+  finally{reviewBusy=false;scheduleReview();}
 }
 $('report-button').onclick = async () => {
   const history = game.history({verbose:true}), moves = $('report-scope').value==='last' ? history.slice(-1) : history, g=++reportGen, out=$('game-report');
@@ -547,7 +542,7 @@ $('report-button').onclick = async () => {
       if(category==='Best' && lines[1] && ep(best)-ep(lines[1])>=.15 && best.depth>=18) category='Great';
       totals[m.color].push({loss, cp:best.mate===null && played.mate===null ? Math.max(0,best.cp-played.cp) : null, top:best.pv[0]===u, near:loss<=.05});
       evaluation.push(Math.max(-1000,Math.min(1000,played.cp*(m.color==='w'?1:-1))));
-      updated.push({color:m.color,category,loss,fen:m.after,ply:history.length-moves.length+i+1});
+      updated.push({color:m.color,category,...metrics(best,played,lines,new Chess(m.before).moves().length),fen:m.after,ply:history.length-moves.length+i+1});
     }
     records= moves.length===history.length ? updated : [...records.filter(r=>r.ply!==history.length),...updated]; save(); renderStats(); out.replaceChildren();
     for(const c of [mySide(),flipped?'w':'b']) {
@@ -560,7 +555,7 @@ $('report-button').onclick = async () => {
     const chart=document.createElement('div'); chart.innerHTML='<strong>График оценки · белые выше линии</strong><svg viewBox="0 0 320 120" style="width:100%;height:auto;position:static" role="img" aria-label="График оценки"><path d="M0 60 H320" stroke="#888"/><polyline fill="none" stroke="#81b64c" stroke-width="2" points="'+evaluation.map((v,i)=>`${(i+1)*320/evaluation.length},${60-v*.055}`).join(' ')+'"/></svg>'; out.append(chart);
     const note=document.createElement('small'); note.textContent='Реалистичность: по этим показателям нельзя определить, человек ли играл. Для вероятностей человеческих ходов нужна модель наподобие Maia. Точность — собственная приближённая метрика, не Chess.com.'; out.append(note);
   } catch(e) { if(g===reportGen) out.textContent='Анализ не завершён: '+e.message; }
-  finally { if(g===reportGen) { $('report-button').disabled=false; if($('auto').checked) analyse(); } }
+  finally { if(g===reportGen) { $('report-button').disabled=false; scheduleReview(); } }
 };
 $('find').onclick = async () => {
   unlockSound();
@@ -664,6 +659,7 @@ $('flip').onclick = () => {
   render();
 };
 $('reset').onclick = () => {
+  reviewGen++; reviewer.cancel(); reviewFailed.clear();
   game.reset();
   trail=[];
   records = [];
@@ -735,6 +731,7 @@ $('edit').onclick = () => {
     if ($('auto').checked) analyse();
   }
   render();
+  if(!editing)scheduleReview();
 };
 $('clear').onclick = () => {
   draft = {};
@@ -748,6 +745,7 @@ $('turn').onclick = () => {
 $('load').onclick = () => {
   try {
     game.load($('fen').value.trim());
+    reviewGen++; reviewer.cancel(); reviewFailed.clear();
     trail=[];
     editing = false;
     $('editor').hidden = true;
@@ -762,7 +760,7 @@ $('load').onclick = () => {
 };
 render();
 $('status').textContent = 'Готово';
-if ($('auto').checked) analyse();
+scheduleReview();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker
     .register('./sw.js', { updateViaCache: 'none' })
