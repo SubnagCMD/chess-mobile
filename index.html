@@ -17,7 +17,7 @@
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>2.9 beta</span>
+      <span>2.10 beta</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
@@ -94,7 +94,7 @@
             ></label>
           </div>
           <p id="maia-info" role="status"></p><button id="maia-play" hidden>Ход Maia</button><button id="analyse" class="primary full">Анализировать</button>
-          <p id="review" class="feedback" role="status"></p>
+          <button id="own-review" class="full">Разобрать мой последний ход</button><p id="own-review-info" role="status"></p><p id="review" class="feedback" role="status"></p>
           <details open>
             <summary>Статистика ходов</summary>
             <div id="stats"></div>
@@ -135,6 +135,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=2.9.0"></script>
+    <script type="module" src="./app.js?v=2.10.0"></script>
   </body>
 </html>

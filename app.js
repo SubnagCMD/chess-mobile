@@ -107,6 +107,7 @@ svg.setAttribute('class', 'arrows');
 svg.setAttribute('viewBox', '0 0 800 800');
 svg.setAttribute('aria-hidden', 'true');
 board.append(svg);
+let ownPreview=null, ownRequest=0;
 let arrowKey;
 let activeAnimations = [];
 
@@ -115,22 +116,23 @@ function render(move) {
     activeAnimations.forEach((animation) => animation.cancel());
     activeAnimations = [];
   }
-  const side = game.turn();
-  const check = !editing && game.isCheck();
-  const mate = check && game.isCheckmate();
+  const shown = ownPreview ? ownPreview.board : game;
+  const side = shown.turn();
+  const check = !editing && shown.isCheck();
+  const mate = check && shown.isCheckmate();
   const legal = new Set(
-    !editing && selected
+    !editing && !ownPreview && selected
       ? game.moves({ square: selected, verbose: true }).map((move) => move.to)
       : [],
   );
   cells.forEach((cell, index) => {
     const s = square(index);
-    const piece = editing ? draft[s] : game.get(s);
+    const piece = editing ? draft[s] : shown.get(s);
     const image = cell.firstElementChild;
     cell.dataset.square = s;
     cell.classList.toggle(
       'last',
-      !editing && (s === last?.from || s === last?.to),
+      !editing && !ownPreview && (s === last?.from || s === last?.to),
     );
     cell.classList.toggle('selected', !editing && s === selected);
     cell.classList.toggle(
@@ -171,8 +173,8 @@ function render(move) {
       animatePiece('a' + move.to[1], 'd' + move.to[1]);
   }
   drawArrows();
-  const n = material(game);
-  $('turn-label').textContent = editing
+  const n = material(shown);
+  $('turn-label').textContent = ownPreview ? 'Разбор вашего хода: '+ownPreview.move.san : editing
     ? 'Редактор позиции'
     : mate
       ? 'Мат'
@@ -222,11 +224,11 @@ function animatePiece(from, to) {
 
 function drawArrows() {
   const style = $('style').value;
-  const key = [flipped, style, ...arrows].join(',');
+  const key = [flipped, style, ...(ownPreview ? ownPreview.arrows : arrows)].join(',');
   if (arrowKey === key) return;
   arrowKey = key;
   const markup = [];
-  arrows.forEach((m, i) => {
+  (ownPreview ? ownPreview.arrows : arrows).forEach((m, i) => {
     let [x, y] = xy(m.slice(0, 2)),
       [a, b] = xy(m.slice(2, 4));
     x = x * 100 + 50;
@@ -295,6 +297,7 @@ function renderStats() {
   if(!editing && last && r) { const cell=cells.find(c=>c.dataset.square===last.to); const el=badge(r.category); el.classList.add('board-badge'); cell?.append(el); }
 }
 function tap(s) {
+  if(ownPreview)return;
   if (!editing && $('style').value === 'Human' && game.turn() !== mySide()) return;
   if (editing) {
     let p = $('palette').value;
@@ -371,6 +374,7 @@ const uci = (m) => m.from + m.to + (m.promotion || '');
 const moveU = (b, u) =>
   b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 function changed(move) {
+  closeOwnPreview();
   reportGen++; reportEngine.cancel(); $('game-report').textContent = ''; $('report-button').disabled=false;
   generation++; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
   finderGen++;
@@ -407,11 +411,33 @@ function humanScore(b, u, style) {
       : v * 0.7 + attack * 0.5;
 }
 let maiaModel, maiaLoad, maiaChoices=[], maiaFen='';
-async function predictMaia(fen, elo) {
+async function predictMaia(fen, elo, priorFens=trail.slice(-8).map(m=>m.before)) {
   if (!maiaLoad) maiaLoad=(async()=>{ const m=new Maia3({variant:'5m',url:new URL('./maia/maia3_5m.onnx',import.meta.url).href,wasmPaths:new URL('./maia/',import.meta.url).href,numThreads:1,topK:0}); await m.load(); return m; })().catch(e=>{maiaLoad=null;throw e;});
   maiaModel=await maiaLoad;
-  return maiaModel.predict({fen,priorFens:trail.slice(-8).map(m=>m.before),selfElo:elo,oppoElo:elo,topK:0});
+  return maiaModel.predict({fen,priorFens,selfElo:elo,oppoElo:elo,topK:0});
 }
+function closeOwnPreview(){
+  ownRequest++; ownPreview=null; $('own-review-info').textContent=''; $('own-review').textContent='Разобрать мой последний ход';
+}
+$('own-review').onclick=async()=>{
+  if(ownPreview){closeOwnPreview();render();return;}
+  if(editing)return;
+  const i=trail.findLastIndex(m=>m.color===mySide());
+  if(i<0){$('own-review-info').textContent='Сначала сделайте свой ход.';return;}
+  const m=trail[i], g=++ownRequest, elo=+$('elo').value;
+  $('own-review-info').textContent='Maia анализирует сыгранный ход…';
+  try{
+    const b=new Chess(m.before), legal=new Set(b.moves({verbose:true}).map(uci));
+    const result=await predictMaia(m.before,elo,trail.slice(Math.max(0,i-8),i).map(x=>x.before));
+    if(g!==ownRequest||trail[i]!==m||editing)return;
+    const ranked=[...result.moves].filter(([u])=>legal.has(u)).sort((a,b)=>b[1]-a[1]);
+    const top=ranked.slice(0,+$(m.color==='w'?'wa':'ba').value), p=ranked.find(([u])=>u===uci(m))?.[1];
+    ownPreview={board:b,move:m,arrows:top.map(([u])=>u)};
+    const rec=records.find(r=>r.ply===i+1&&r.fen===m.after);
+    $('own-review-info').textContent='Ваш ход '+m.san+': '+(p==null?'нет вероятности':(100*p).toFixed(1)+'%')+' · Maia Elo '+elo+' · Stockfish: '+(rec?.category||'оценка ожидается')+' · '+top.map(([u,p])=>u+' '+(100*p).toFixed(1)+'%').join(' · ');
+    $('own-review').textContent='Вернуться к партии';render();
+  }catch(e){if(g===ownRequest)$('own-review-info').textContent='Ошибка Maia: '+e.message;}
+};
 $('maia-play').onclick=()=>{if($('style').value==='Human' && !editing && game.turn()!==mySide() && maiaFen===game.fen() && maiaChoices.length){const u=maiaChoices[0][0];play({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});}};
 async function analyse() {
   if(reviewBusy||$('report-button').disabled) return;
@@ -672,6 +698,7 @@ $('undo').onclick = () => {
   }
 };
 $('flip').onclick = () => {
+  closeOwnPreview();
   activeAnimations.forEach((animation) => animation.cancel());
   flipped = !flipped;
   $("side").value = mySide();
@@ -721,6 +748,7 @@ function syncFen() {
   $('fen').value = rows.join('/') + ' ' + turn + ' - - 0 1';
 }
 $('edit').onclick = () => {
+  closeOwnPreview();
   reportGen++; reportEngine.cancel(); $('report-button').disabled=false; $('game-report').textContent='';
   editing = !editing;
   $('editor').hidden = !editing;
