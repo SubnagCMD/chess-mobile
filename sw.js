@@ -1,12 +1,12 @@
-const CACHE = 'chess-mobile-v2.1.0';
+const CACHE = 'chess-mobile-v2.2.0';
 const scope = new URL(self.registration.scope);
 const entry = new URL('index.html', scope).href;
 const shell = [
   './index.html',
-  './app.js?v=2.1.0',
-  './style.css?v=2.1.0',
-  './engine.js?v=2.1.0',
-  './sound.js?v=2.1.0',
+  './app.js?v=2.2.0',
+  './style.css?v=2.2.0',
+  './engine.js?v=2.2.0',
+  './sound.js?v=2.2.0',
   './manifest.json',
   './logo.svg',
   './vendor/chess-1.4.0.js',

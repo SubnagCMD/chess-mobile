@@ -1,6 +1,6 @@
 import { Chess } from './vendor/chess-1.4.0.js';
-import { Engine } from './engine.js?v=2.1.0';
-import { sound, unlockSound } from './sound.js?v=2.1.0';
+import { Engine } from './engine.js?v=2.2.0';
+import { sound, unlockSound } from './sound.js?v=2.2.0';
 const $ = (id) => document.getElementById(id),
   files = 'abcdefgh',
   names = {
@@ -510,7 +510,7 @@ $('report-button').onclick = async () => {
   const moves = game.history({verbose:true}), g=++reportGen, out=$('game-report');
   if(editing || !moves.length) { out.textContent='Сначала сыграй хотя бы один ход.'; return; }
   $('report-button').disabled=true; reviewer.cancel(); reviewGen++; analysis.cancel(); generation++;
-  const totals={w:[],b:[]}, updated=[];
+  const totals={w:[],b:[]}, updated=[], evaluation=[];
   try {
     for(let i=0;i<moves.length;i++) {
       if(g!==reportGen) return;
@@ -523,16 +523,19 @@ $('report-button').onclick = async () => {
       const loss=Math.max(0,ep(best)-ep(played));
       let category=classify(best,played,offered(new Chess(m.before),u));
       if(category==='Best' && lines[1] && ep(best)-ep(lines[1])>=.15 && best.depth>=18) category='Great';
-      totals[m.color].push({loss, cp:Math.max(0,best.cp-played.cp), top:best.pv[0]===u, near:loss<=.05});
+      totals[m.color].push({loss, cp:best.mate===null && played.mate===null ? Math.max(0,best.cp-played.cp) : null, top:best.pv[0]===u, near:loss<=.05});
+      evaluation.push(Math.max(-1000,Math.min(1000,played.cp*(m.color==='w'?1:-1))));
       updated.push({color:m.color,category,fen:m.after,ply:i+1});
     }
     records=updated; save(); renderStats(); out.replaceChildren();
     for(const c of ['w','b']) {
       const a=totals[c]; if(!a.length) continue;
       const mean=k=>a.reduce((sum,x)=>sum+Number(x[k]),0)/a.length;
+      const cp=a.filter(x=>x.cp!==null); const acpl=cp.length?(cp.reduce((sum,x)=>sum+x.cp,0)/cp.length).toFixed(1):'—';
       const block=document.createElement('div'); block.className='report-side';
-      block.textContent=`${c==='w'?'Белые':'Чёрные'} · ${a.length} ходов\nТочность (оценка): ${(100*(1-mean('loss'))).toFixed(1)}%\nСовпадение с первым ходом движка: ${(100*mean('top')).toFixed(0)}%\nБлизкие к лучшему: ${(100*mean('near')).toFixed(0)}%\nСредняя потеря ожидаемого результата: ${(100*mean('loss')).toFixed(1)} п.п.`; out.append(block);
+      block.textContent=`${c==='w'?'Белые':'Чёрные'} · ${a.length} ходов\nТочность (оценка): ${(100*(1-mean('loss'))).toFixed(1)}%\nСовпадение с первым ходом движка: ${(100*mean('top')).toFixed(0)}%\nБлизкие к лучшему: ${(100*mean('near')).toFixed(0)}%\nACPL (без матовых оценок): ${acpl} cp\nСредняя потеря ожидаемого результата: ${(100*mean('loss')).toFixed(1)} п.п.`; out.append(block);
     }
+    const chart=document.createElement('div'); chart.innerHTML='<strong>График оценки · белые выше линии</strong><svg viewBox="0 0 320 120" style="width:100%;height:auto;position:static" role="img" aria-label="График оценки"><path d="M0 60 H320" stroke="#888"/><polyline fill="none" stroke="#81b64c" stroke-width="2" points="'+evaluation.map((v,i)=>`${(i+1)*320/evaluation.length},${60-v*.055}`).join(' ')+'"/></svg>'; out.append(chart);
     const note=document.createElement('small'); note.textContent='Реалистичность: по этим показателям нельзя определить, человек ли играл. Для вероятностей человеческих ходов нужна модель наподобие Maia. Точность — собственная приближённая метрика, не Chess.com.'; out.append(note);
   } catch(e) { if(g===reportGen) out.textContent='Анализ не завершён: '+e.message; }
   finally { if(g===reportGen) { $('report-button').disabled=false; if($('auto').checked) analyse(); } }
