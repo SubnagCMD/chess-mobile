@@ -394,7 +394,7 @@ function changed(move) {
   $('status').textContent = game.isGameOver() ? 'Партия завершена' : 'Готово';
   save();
   render(move);
-  scheduleReview();
+  activeAnalysis=0;clearProgress();queueAuto();scheduleReview();
 }
 function numberSetting(id) {
   const input = $(id);
@@ -457,11 +457,32 @@ $('own-review').onclick=async()=>{
   }catch(e){if(g===ownRequest)$('own-review-info').textContent='Ошибка Maia: '+e.message;}
 };
 $('maia-play').onclick=()=>{if($('play-mode').value==='opponent' && $('style').value==='Human' && !editing && game.turn()!==mySide() && maiaFen===game.fen() && maiaChoices.length){const u=maiaChoices[0][0];play({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});}};
+let activeAnalysis=0, autoTimer, progressRows={};
+function paintProgress(){
+  for(const [id,v] of Object.entries(progressRows)){
+    const elapsed=(v.end||performance.now())-v.start;
+    const percent=v.done?100:v.total?Math.min(95,Math.floor(elapsed/v.total*100)):null;
+    const pct=v.steps?Math.round(v.count/v.steps*100):percent;
+    $(id+'-bar').style.width=(pct??35)+'%';
+    $(id+'-time').textContent=(v.error?'Ошибка':v.done?'100%':pct===null?'…':'≈'+pct+'%')+' · '+(elapsed/1000).toFixed(2)+'с'+(!v.end&&v.total?' / ≈'+(v.total/1000).toFixed(1)+'с':'')+(v.note?' · '+v.note:'');
+  }
+  $('auto-indicator').textContent=$('auto').checked?'● AUTO':'○ MANUAL';
+  $('cache-count').textContent='Кеш: '+moveCache.size+'/1500';
+}
+function clearProgress(){progressRows={};for(const id of ['sf-progress','maia-progress','class-progress']){$(id+'-row').hidden=true;$(id+'-bar').style.width='0%';}paintProgress();}
+function startProgress(id,total=0,steps=0){$(id+'-row').hidden=false;progressRows[id]={start:performance.now(),total,steps,count:0};paintProgress();}
+function finishProgress(id,note=''){const v=progressRows[id];if(v){v.end=performance.now();v.done=true;v.note=note;paintProgress();}}
+function failProgress(){for(const v of Object.values(progressRows))if(!v.end){v.end=performance.now();v.error=true;}paintProgress();}
+function queueAuto(){clearTimeout(autoTimer);if($('auto').checked&&!editing&&!game.isGameOver())autoTimer=setTimeout(()=>{if($('auto').checked)analyse();},100);}
+setInterval(()=>{if(activeAnalysis)paintProgress();},100);
 async function analyse() {
-  if(reviewBusy||$('report-button').disabled) return;
+  if($('report-button').disabled) return;
+  clearTimeout(autoTimer);
   analysis.cancel();
   let g = ++generation;
-  if (editing || game.isGameOver()) return;
+  clearProgress();
+  if (editing || game.isGameOver()) {activeAnalysis=0;return;}
+  activeAnalysis=g;
   arrows = []; arrowColors={}; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
   drawArrows();
   let fen = game.fen(),
@@ -469,6 +490,7 @@ async function analyse() {
     count = +$(game.turn() === 'w' ? 'wa' : 'ba').value;
   $('status').textContent = 'Анализ…';
   try {
+    startProgress('sf-progress',4000);
     let r = await analysis.search(
       fen,
       Math.min(game.moves().length, style === 'Human' ? Math.max(2,count) : style === 'Engine' ? Math.max(2,count) : 10),
@@ -477,6 +499,7 @@ async function analyse() {
     );
     if (g !== generation) return;
     if (!r.length) throw new Error('Stockfish returned no lines');
+    finishProgress('sf-progress');
     let top = r[0],
       cp = top.cp * (game.turn() === 'w' ? 1 : -1);
     $('fill').style.width = 100 / (1 + Math.exp(-cp / 350)) + '%';
@@ -490,17 +513,22 @@ async function analyse() {
     if(style==='Human'){
       if($('play-mode').value==='opponent' && game.turn()===mySide()){ $('maia-info').textContent='Ваш ход. Maia играет за другую сторону.'; render(); return; }
       $('maia-info').textContent='Maia 3 загружается…';
+      startProgress('maia-progress');
       try {const result=await predictMaia(fen,+$('elo').value); if(g!==generation||game.fen()!==fen||$('style').value!=='Human')return;
+        finishProgress('maia-progress');
         const legal=new Set(game.moves({verbose:true}).map(uci));
         maiaChoices=[...result.moves].filter(([u])=>legal.has(u)).sort((a,b)=>b[1]-a[1]).slice(0,count); maiaFen=fen;
         const colors={};
+        startProgress('class-progress',0,maiaChoices.length);
         for(const [u] of maiaChoices){
           let v=moveCache.get(cacheKey(fen,depth,u));
           if(!v){const p=(await analysis.search(fen,1,1200,depth,u))[0];if(g!==generation||game.fen()!==fen)return;if(p)v=scored(fen,u,baseline,p,depth);}
+          progressRows['class-progress'].count++;paintProgress();
           colors[u]=iconColors[categories.indexOf(v?.category)]||'#a3a3a3';
         }
+        finishProgress('class-progress');
         arrowColors=colors; arrows=maiaChoices.map(([u])=>u); $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(p*100).toFixed(1)+'%').join(' · '); $('maia-play').hidden=$('play-mode').value!=='opponent'||!maiaChoices.length; render();
-      }catch(e){if(g===generation)$('maia-info').textContent='Ошибка Maia: '+e.message;}
+      }catch(e){if(g===generation){failProgress();$('maia-info').textContent='Ошибка Maia: '+e.message;}}
       return;
     }
     if (style !== 'Engine' && top.mate === null) {
@@ -513,13 +541,13 @@ async function analyse() {
       );
       r = [...near, ...r.filter((x) => !near.includes(x))];
     }
+    startProgress('class-progress');
     arrows = r.slice(0, count).map((x) => x.pv[0]);
     arrowColors=Object.fromEntries(arrows.map(u=>[u,iconColors[categories.indexOf(moveCache.get(cacheKey(fen,depth,u))?.category)]||'#a3a3a3']));
-    render();
+    finishProgress('class-progress');render();
   } catch (e) {
-    if (g === generation)
-      $('status').textContent = 'Stockfish не ответил. Запусти анализ ещё раз.';
-  }
+    if (g === generation){failProgress();$('status').textContent = 'Stockfish не ответил. Запусти анализ ещё раз.';}
+  } finally {if(activeAnalysis===g){activeAnalysis=0;scheduleReview();}}
 }
 function offered(b, u) {
   let c = b.turn(),
@@ -574,8 +602,8 @@ function scheduleReview(){
 async function drainReview(){
   if(reviewBusy||editing||$('report-button').disabled) return;
   const i=trail.findIndex((m,i)=>!records.some(r=>r.ply===i+1&&r.fen===m.after&&Number.isFinite(r.quality))&&!reviewFailed.has(m.before+uci(m)));
-  if(i<0){if($('auto').checked&&!analysis.pending) analyse();return;}
-  analysis.cancel(); generation++;
+  if(i<0)return;
+  if(activeAnalysis){scheduleReview();return;}
   const m=trail[i], fen=m.before, u=uci(m), g=reviewGen;
   reviewBusy=true;
   $('review').textContent='Проверка хода '+(i+1)+' / '+trail.length+'…';
@@ -594,7 +622,7 @@ async function drainReview(){
 $('report-button').onclick = async () => {
   const history = game.history({verbose:true}), moves = $('report-scope').value==='last' ? history.slice(-1) : history, g=++reportGen, out=$('game-report');
   if(editing || !moves.length) { out.textContent='Сначала сыграй хотя бы один ход.'; return; }
-  $('report-button').disabled=true; reviewer.cancel(); reviewGen++; analysis.cancel(); generation++;
+  $('report-button').disabled=true;activeAnalysis=0;clearProgress(); reviewer.cancel(); reviewGen++; analysis.cancel(); generation++;
   const totals={w:[],b:[]}, updated=[], evaluation=[];
   try {
     for(let i=0;i<moves.length;i++) {
@@ -625,7 +653,7 @@ $('report-button').onclick = async () => {
     const chart=document.createElement('div'); chart.innerHTML='<strong>График оценки · белые выше линии</strong><svg viewBox="0 0 320 120" style="width:100%;height:auto;position:static" role="img" aria-label="График оценки"><path d="M0 60 H320" stroke="#888"/><polyline fill="none" stroke="#81b64c" stroke-width="2" points="'+evaluation.map((v,i)=>`${(i+1)*320/evaluation.length},${60-v*.055}`).join(' ')+'"/></svg>'; out.append(chart);
     const note=document.createElement('small'); note.textContent='Реалистичность: по этим показателям нельзя определить, человек ли играл. Для вероятностей человеческих ходов нужна модель наподобие Maia. Точность — собственная приближённая метрика, не Chess.com.'; out.append(note);
   } catch(e) { if(g===reportGen) out.textContent='Анализ не завершён: '+e.message; }
-  finally { if(g===reportGen) { $('report-button').disabled=false; scheduleReview(); } }
+  finally { if(g===reportGen) { $('report-button').disabled=false; queueAuto();scheduleReview(); } }
 };
 $('undo').onclick = () => {
   let fen = game.fen();
@@ -659,7 +687,8 @@ for (const id of ['style', 'elo', 'depth', 'wa', 'ba'])
 $('quality-preset').onchange=()=>{$('depth').value=$('quality-preset').value;analyse();};
 $('auto').onchange = () => {
   if ($('auto').checked) analyse();
-  else if (analysis.pending) {
+  else {
+    clearTimeout(autoTimer);activeAnalysis=0;clearProgress();
     generation++;
     analysis.cancel();
     $('status').textContent = 'Автоанализ выключен';
@@ -696,7 +725,7 @@ $('edit').onclick = () => {
   if (editing) {
     analysis.cancel();
     reviewer.cancel();
-    generation++;
+    generation++;activeAnalysis=0;clearProgress();
     reviewGen++;
     draft = {};
     for (let i = 0; i < 64; i++) {
@@ -745,7 +774,7 @@ $('load').onclick = () => {
 };
 render();
 $('status').textContent = 'Готово';
-scheduleReview();
+queueAuto();scheduleReview();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker
     .register('./sw.js', { updateViaCache: 'none' })
