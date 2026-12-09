@@ -11,19 +11,20 @@
     <title>Chess Mobile</title>
     <link rel="icon" href="./logo.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=2.2.0" />
+    <link rel="stylesheet" href="./style.css?v=2.3.0" />
   </head>
   <body>
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>2.2</span>
+      <span>2.3</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
         <div class="board-heading">
           <span id="turn-label"></span><span id="material"></span>
         </div>
+        <p id="my-side" role="status"></p>
         <div id="board" aria-label="Клетки доски"></div>
         <div class="board-tools">
           <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
@@ -99,7 +100,7 @@
             <div id="stats"></div>
           </details>
         </section>
-        <section class="panel"><h2>Мини-анализ партии</h2><button id="report-button" class="primary full">Анализ партии</button><div id="game-report" role="status"></div></section>
+        <section class="panel"><h2>Мини-анализ партии</h2><label>Объём анализа<select id="report-scope"><option value="game">Вся партия</option><option value="last">Последний ход</option></select></label><button id="report-button" class="primary full">Запустить анализ</button><div id="game-report" role="status"></div></section>
         <section class="panel">
           <h2>Brilliant Finder</h2>
           <div class="settings finder-settings">
@@ -134,6 +135,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=2.2.0"></script>
+    <script type="module" src="./app.js?v=2.3.0"></script>
   </body>
 </html>

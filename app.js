@@ -1,6 +1,6 @@
 import { Chess } from './vendor/chess-1.4.0.js';
-import { Engine } from './engine.js?v=2.2.0';
-import { sound, unlockSound } from './sound.js?v=2.2.0';
+import { Engine } from './engine.js?v=2.3.0';
+import { sound, unlockSound } from './sound.js?v=2.3.0';
 const $ = (id) => document.getElementById(id),
   files = 'abcdefgh',
   names = {
@@ -250,12 +250,16 @@ function badge(category) {
   el.className = 'move-badge'; el.style.background = iconColors[i] || '#777';
   el.textContent = symbols[i] || '…'; el.title = category; return el;
 }
+const mySide = () => flipped ? "b" : "w";
+const sideLabel = c => (c === mySide() ? "Вы" : "Соперник") + (c === "w" ? " (белые)" : " (чёрные)");
 function renderStats() {
+  $("my-side").textContent = "Вы играете за " + (flipped ? "чёрных" : "белых");
+  for (const block of document.querySelectorAll(".report-side[data-color]")) block.firstChild.textContent = sideLabel(block.dataset.color);
   const box = $('stats'); box.replaceChildren();
-  for (const label of ['Класс','Белые','Чёрные']) { const el=document.createElement('strong'); el.textContent=label; box.append(el); }
+  for (const label of ['Класс',sideLabel(mySide()),sideLabel(flipped?'w':'b')]) { const el=document.createElement('strong'); el.textContent=label; box.append(el); }
   for (const k of categories) {
     const label=document.createElement('span'); label.append(badge(k),document.createTextNode(' '+k)); box.append(label);
-    for(const c of ['w','b']) { const n=document.createElement('span'); n.textContent=records.filter(r=>r.color===c&&r.category===k).length; box.append(n); }
+    for(const c of [mySide(),flipped?'w':'b']) { const n=document.createElement('span'); n.textContent=records.filter(r=>r.color===c&&r.category===k).length; box.append(n); }
   }
   for(const cell of cells) cell.querySelector('.board-badge')?.remove();
   const r=records.find(r=>r.ply===game.history().length && r.fen===game.fen());
@@ -507,7 +511,7 @@ async function review(fen, m) {
   }
 }
 $('report-button').onclick = async () => {
-  const moves = game.history({verbose:true}), g=++reportGen, out=$('game-report');
+  const history = game.history({verbose:true}), moves = $('report-scope').value==='last' ? history.slice(-1) : history, g=++reportGen, out=$('game-report');
   if(editing || !moves.length) { out.textContent='Сначала сыграй хотя бы один ход.'; return; }
   $('report-button').disabled=true; reviewer.cancel(); reviewGen++; analysis.cancel(); generation++;
   const totals={w:[],b:[]}, updated=[], evaluation=[];
@@ -525,15 +529,15 @@ $('report-button').onclick = async () => {
       if(category==='Best' && lines[1] && ep(best)-ep(lines[1])>=.15 && best.depth>=18) category='Great';
       totals[m.color].push({loss, cp:best.mate===null && played.mate===null ? Math.max(0,best.cp-played.cp) : null, top:best.pv[0]===u, near:loss<=.05});
       evaluation.push(Math.max(-1000,Math.min(1000,played.cp*(m.color==='w'?1:-1))));
-      updated.push({color:m.color,category,fen:m.after,ply:i+1});
+      updated.push({color:m.color,category,fen:m.after,ply:history.length-moves.length+i+1});
     }
-    records=updated; save(); renderStats(); out.replaceChildren();
-    for(const c of ['w','b']) {
+    records= moves.length===history.length ? updated : [...records.filter(r=>r.ply!==history.length),...updated]; save(); renderStats(); out.replaceChildren();
+    for(const c of [mySide(),flipped?'w':'b']) {
       const a=totals[c]; if(!a.length) continue;
       const mean=k=>a.reduce((sum,x)=>sum+Number(x[k]),0)/a.length;
       const cp=a.filter(x=>x.cp!==null); const acpl=cp.length?(cp.reduce((sum,x)=>sum+x.cp,0)/cp.length).toFixed(1):'—';
       const block=document.createElement('div'); block.className='report-side';
-      block.textContent=`${c==='w'?'Белые':'Чёрные'} · ${a.length} ходов\nТочность (оценка): ${(100*(1-mean('loss'))).toFixed(1)}%\nСовпадение с первым ходом движка: ${(100*mean('top')).toFixed(0)}%\nБлизкие к лучшему: ${(100*mean('near')).toFixed(0)}%\nACPL (без матовых оценок): ${acpl} cp\nСредняя потеря ожидаемого результата: ${(100*mean('loss')).toFixed(1)} п.п.`; out.append(block);
+      block.dataset.color=c; block.append(document.createTextNode(sideLabel(c))); block.append(document.createTextNode(` · ${a.length} ходов\nТочность (оценка): ${(100*(1-mean('loss'))).toFixed(1)}%\nСовпадение с первым ходом движка: ${(100*mean('top')).toFixed(0)}%\nБлизкие к лучшему: ${(100*mean('near')).toFixed(0)}%\nACPL (без матовых оценок): ${acpl} cp\nСредняя потеря ожидаемого результата: ${(100*mean('loss')).toFixed(1)} п.п.`)); out.append(block);
     }
     const chart=document.createElement('div'); chart.innerHTML='<strong>График оценки · белые выше линии</strong><svg viewBox="0 0 320 120" style="width:100%;height:auto;position:static" role="img" aria-label="График оценки"><path d="M0 60 H320" stroke="#888"/><polyline fill="none" stroke="#81b64c" stroke-width="2" points="'+evaluation.map((v,i)=>`${(i+1)*320/evaluation.length},${60-v*.055}`).join(' ')+'"/></svg>'; out.append(chart);
     const note=document.createElement('small'); note.textContent='Реалистичность: по этим показателям нельзя определить, человек ли играл. Для вероятностей человеческих ходов нужна модель наподобие Maia. Точность — собственная приближённая метрика, не Chess.com.'; out.append(note);
@@ -637,6 +641,7 @@ $('undo').onclick = () => {
 $('flip').onclick = () => {
   activeAnimations.forEach((animation) => animation.cancel());
   flipped = !flipped;
+  $("side").value = mySide();
   render();
 };
 $('reset').onclick = () => {
