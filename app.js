@@ -34,7 +34,12 @@ try {
     records = Array.isArray(s.records) ? s.records : [];
   }
 } catch {}
+let saveTimer;
 function save() {
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(saveNow, 350);
+}
+function saveNow() {
   try {
     localStorage.setItem(
       'chess-mobile',
@@ -44,6 +49,7 @@ function save() {
     // A storage restriction must not prevent a move.
   }
 }
+window.addEventListener('pagehide', saveNow);
 for (let i = 600; i <= 3000; i += 100) $('elo').add(new Option(i, i));
 $('elo').value = 2200;
 for (let i = 1; i <= 10; i++)
@@ -252,9 +258,15 @@ function badge(category) {
 }
 const mySide = () => flipped ? "b" : "w";
 const sideLabel = c => (c === mySide() ? "Вы" : "Соперник") + (c === "w" ? " (белые)" : " (чёрные)");
+let statsKey = "";
 function renderStats() {
+  const mine=records.filter(r=>r.color===mySide() && Number.isFinite(r.loss));
+  const accuracy=mine.length ? (100*(1-mine.reduce((sum,r)=>sum+r.loss,0)/mine.length)).toFixed(1)+"%" : "—";
+  $("live-accuracy").textContent="Точность за партию: "+accuracy+" · оценено ходов: "+mine.length;
   $("my-side").textContent = "Вы играете за " + (flipped ? "чёрных" : "белых");
   for (const block of document.querySelectorAll(".report-side[data-color]")) block.firstChild.textContent = sideLabel(block.dataset.color);
+  const key=JSON.stringify([flipped,editing,last?.to,game.fen(),records]);
+  if(key===statsKey) return; statsKey=key;
   const box = $('stats'); box.replaceChildren();
   for (const label of ['Класс',sideLabel(mySide()),sideLabel(flipped?'w':'b')]) { const el=document.createElement('strong'); el.textContent=label; box.append(el); }
   for (const k of categories) {
@@ -318,7 +330,7 @@ function promote(moves) {
 function play(choice) {
   let before = game.fen();
   last = game.move(choice);
-  trail = game.history({verbose:true});
+  trail.push(last);
   selected = null;
   sound(
     game.isCheckmate()
@@ -501,7 +513,7 @@ async function review(fen, m) {
     )
       category = 'Great';
     records = records.filter(r=>r.ply!==game.history().length);
-    records.push({ color: m.color, category, fen: game.fen(), ply: game.history().length });
+    records.push({ color: m.color, category, loss: Math.max(0,ep(r[0])-ep(p)), fen: game.fen(), ply: game.history().length });
     $('review').textContent = m.san + ' — ' + category;
     if (category === 'Brilliant') sound('brilliant');
     save();
@@ -529,7 +541,7 @@ $('report-button').onclick = async () => {
       if(category==='Best' && lines[1] && ep(best)-ep(lines[1])>=.15 && best.depth>=18) category='Great';
       totals[m.color].push({loss, cp:best.mate===null && played.mate===null ? Math.max(0,best.cp-played.cp) : null, top:best.pv[0]===u, near:loss<=.05});
       evaluation.push(Math.max(-1000,Math.min(1000,played.cp*(m.color==='w'?1:-1))));
-      updated.push({color:m.color,category,fen:m.after,ply:history.length-moves.length+i+1});
+      updated.push({color:m.color,category,loss,fen:m.after,ply:history.length-moves.length+i+1});
     }
     records= moves.length===history.length ? updated : [...records.filter(r=>r.ply!==history.length),...updated]; save(); renderStats(); out.replaceChildren();
     for(const c of [mySide(),flipped?'w':'b']) {
@@ -633,6 +645,7 @@ $('find').onclick = async () => {
 $('undo').onclick = () => {
   let fen = game.fen();
   if (game.undo()) {
+    trail.pop();
     records = records.filter((r) => r.ply ? r.ply <= game.history().length : r.fen !== fen);
     last = game.history({ verbose: true }).at(-1) || null;
     changed();
@@ -646,6 +659,7 @@ $('flip').onclick = () => {
 };
 $('reset').onclick = () => {
   game.reset();
+  trail=[];
   records = [];
   last = null;
   selected = null;
@@ -728,6 +742,7 @@ $('turn').onclick = () => {
 $('load').onclick = () => {
   try {
     game.load($('fen').value.trim());
+    trail=[];
     editing = false;
     $('editor').hidden = true;
     $('edit').setAttribute('aria-expanded', 'false');

@@ -17,7 +17,7 @@
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>2.3</span>
+      <span>2.4</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
@@ -25,8 +25,8 @@
           <span id="turn-label"></span><span id="material"></span>
         </div>
         <p id="my-side" role="status"></p>
-        <div id="board" aria-label="Клетки доски"></div>
-        <div class="board-tools">
+        <div style="height:12px" aria-hidden="true"></div><div id="board" aria-label="Клетки доски"></div>
+        <p id="live-accuracy" role="status"></p><div class="board-tools">
           <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
           <button id="reset">Новая игра</button
           ><button id="edit" aria-expanded="false" aria-controls="editor">
@@ -135,6 +135,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=2.3.0"></script>
+    <script type="module" src="./app.js?v=2.4.0"></script>
   </body>
 </html>
