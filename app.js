@@ -1,3 +1,4 @@
+import { installMaiaReview } from './maia-review.js';
 import { Chess } from './vendor/chess-1.4.0.js';
 import { Engine } from './engine.js?v=2.6.0';
 import { sound, unlockSound } from './sound.js?v=2.6.0';
@@ -766,3 +767,5 @@ if ('serviceWorker' in navigator) {
     .register('./sw.js', { updateViaCache: 'none' })
     .catch(() => {});
 }
+
+installMaiaReview(()=>game);
