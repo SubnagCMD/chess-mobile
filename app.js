@@ -1,6 +1,6 @@
 import { Chess } from './vendor/chess-1.4.0.js';
-import { Engine } from './engine.js?v=2.3.0';
-import { sound, unlockSound } from './sound.js?v=2.3.0';
+import { Engine } from './engine.js?v=2.5.0';
+import { sound, unlockSound } from './sound.js?v=2.5.0';
 const $ = (id) => document.getElementById(id),
   files = 'abcdefgh',
   names = {
@@ -258,11 +258,17 @@ function badge(category) {
 }
 const mySide = () => flipped ? "b" : "w";
 const sideLabel = c => (c === mySide() ? "Вы" : "Соперник") + (c === "w" ? " (белые)" : " (чёрные)");
+// Uncalibrated training estimate, not a measured rating.
+function estimateElo(loss) {
+  return Math.round(Math.max(100, Math.min(2800, 2800 - 8500 * loss)) / 50) * 50;
+}
 let statsKey = "";
 function renderStats() {
   const mine=records.filter(r=>r.color===mySide() && Number.isFinite(r.loss));
   const accuracy=mine.length ? (100*(1-mine.reduce((sum,r)=>sum+r.loss,0)/mine.length)).toFixed(1)+"%" : "—";
   $("live-accuracy").textContent="Точность за партию: "+accuracy+" · оценено ходов: "+mine.length;
+  const meanLoss = mine.length ? mine.reduce((sum,r)=>sum+r.loss,0)/mine.length : 0;
+  $("live-elo").textContent = mine.length ? "≈ " + estimateElo(meanLoss) + (mine.length < 10 ? " · предварительно" : "") : "—";
   $("my-side").textContent = "Вы играете за " + (flipped ? "чёрных" : "белых");
   for (const block of document.querySelectorAll(".report-side[data-color]")) block.firstChild.textContent = sideLabel(block.dataset.color);
   const key=JSON.stringify([flipped,editing,last?.to,game.fen(),records]);
