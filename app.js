@@ -188,7 +188,6 @@ function render(move) {
   $('undo').disabled = !last || editing;
   $('reset').disabled = editing;
   $('analyse').disabled = editing;
-  $('find').disabled = editing;
   renderStats();
 }
 
@@ -394,8 +393,8 @@ function changed(move) {
   $('status').textContent = game.isGameOver() ? 'Партия завершена' : 'Готово';
   if(move){const v=moveCache.get(cacheKey(move.before,numberSetting('depth'),uci(move)));if(v){const ply=trail.length;records=records.filter(r=>r.ply!==ply);records.push({color:move.color,...v,fen:move.after,ply});$('review').textContent=move.san+' — '+v.category;}}
   save();
-  render(move);
   activeAnalysis=0;clearProgress();queueAuto();scheduleReview();
+  render(move);
 }
 function numberSetting(id) {
   const input = $(id);
@@ -455,7 +454,7 @@ $('own-review').onclick=async()=>{
     const rec=records.find(r=>r.ply===i+1&&r.fen===m.after);
     $('own-review-info').textContent='Сыгранный ход '+m.san+': '+(p==null?'нет вероятности':(100*p).toFixed(1)+'%')+' · Maia Elo '+elo+' · Stockfish: '+(rec?.category||'оценка ожидается')+' · '+top.map(([u,p])=>u+' '+(100*p).toFixed(1)+'%').join(' · ');
     $('own-review').textContent='Вернуться к партии';render();
-  }catch(e){if(g===ownRequest)$('own-review-info').textContent='Ошибка Maia: '+e.message;}
+  }catch(e){if(g===ownRequest)$('own-review-info').textContent='Ошибка анализа Maia: '+e.message;}
 };
 $('maia-play').onclick=()=>{if($('play-mode').value==='opponent' && $('style').value==='Human' && !editing && game.turn()!==mySide() && maiaFen===game.fen() && maiaChoices.length){const u=maiaChoices[0][0];play({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});}};
 let activeAnalysis=0, autoTimer, autoTimerPending=false, progressRows={};
@@ -474,7 +473,7 @@ function clearProgress(){progressRows={};for(const id of ['sf-progress','maia-pr
 function startProgress(id,total=0,steps=0){$(id+'-row').hidden=false;progressRows[id]={start:performance.now(),total,steps,count:0};paintProgress();}
 function finishProgress(id,note=''){const v=progressRows[id];if(v){v.end=performance.now();v.done=true;v.note=note;paintProgress();}}
 function failProgress(){for(const v of Object.values(progressRows))if(!v.end){v.end=performance.now();v.error=true;}paintProgress();}
-function queueAuto(){clearTimeout(autoTimer);autoTimerPending=false;if($('auto').checked&&!editing&&!game.isGameOver()){autoTimerPending=true;autoTimer=setTimeout(()=>{autoTimerPending=false;if($('auto').checked&&!editing&&!game.isGameOver())$('analyse').click();},100);}}
+function queueAuto(){clearTimeout(autoTimer);autoTimerPending=false;if($('auto').checked&&!editing&&!game.isGameOver()){autoTimerPending=true;autoTimer=setTimeout(()=>{autoTimerPending=false;if($('auto').checked&&!editing&&!game.isGameOver())analyse();},100);}}
 setInterval(()=>{if(activeAnalysis)paintProgress();},100);
 async function analyse() {
   if($('report-button').disabled) return;
@@ -529,7 +528,7 @@ async function analyse() {
         }
         finishProgress('class-progress');
         startProgress('arrow-progress'); arrowColors=colors; arrows=maiaChoices.map(([u])=>u); $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(p*100).toFixed(1)+'%').join(' · '); $('maia-play').hidden=$('play-mode').value!=='opponent'||!maiaChoices.length; render(); finishProgress('arrow-progress');
-      }catch(e){if(g===generation){failProgress();$('maia-info').textContent='Ошибка Maia: '+e.message;}}
+      }catch(e){if(g===generation){failProgress();$('maia-info').textContent='Ошибка анализа Maia: '+e.message;}}
       return;
     }
     if (style !== 'Engine' && top.mate === null) {
@@ -547,7 +546,7 @@ async function analyse() {
     arrowColors=Object.fromEntries(arrows.map(u=>[u,iconColors[categories.indexOf(moveCache.get(cacheKey(fen,depth,u))?.category)]||'#a3a3a3']));
     finishProgress('class-progress');startProgress('arrow-progress');render();finishProgress('arrow-progress');
   } catch (e) {
-    if (g === generation){failProgress();$('status').textContent = 'Stockfish не ответил. Запусти анализ ещё раз.';}
+    if (g === generation){failProgress();$('status').textContent = 'Ошибка анализа: '+(e?.message||String(e));}
   } finally {if(activeAnalysis===g){activeAnalysis=0;scheduleReview();}}
 }
 function offered(b, u) {
