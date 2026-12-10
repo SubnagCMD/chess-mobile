@@ -17,7 +17,7 @@
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>2.16 beta</span>
+      <span>2.17 beta</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
@@ -26,7 +26,7 @@
         </div>
         <label>Режим доски <select id="play-mode"><option value="free">Свободная доска — обе стороны</option><option value="opponent">Игра против Maia</option></select></label><p id="my-side" role="status"></p>
         <div id="board" aria-label="Клетки доски"></div>
-        <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. ACPL* ограничен 600 cp; матовые ошибки учитываются условно.</small><section id="progress-panel" aria-label="Ход анализа"><div class="progress-line"><strong>Анализ позиции</strong><span id="auto-indicator">● AUTO</span></div><div id="maia-progress-row" hidden><div class="progress-line"><span>Maia 3</span><span id="maia-progress-time"></span></div><div class="progress-track"><div id="maia-progress-bar"></div></div></div><div id="sf-progress-row" hidden><div class="progress-line"><span>Stockfish 18</span><span id="sf-progress-time"></span></div><div class="progress-track"><div id="sf-progress-bar"></div></div></div><div id="class-progress-row" hidden><div class="progress-line"><span>Классификация</span><span id="class-progress-time"></span></div><div class="progress-track"><div id="class-progress-bar"></div></div></div><div id="cache-count">Кеш: —</div></section><div class="board-tools">
+        <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. ACPL* ограничен 600 cp; матовые ошибки учитываются условно.</small><section id="progress-panel" aria-label="Ход анализа"><div class="progress-line"><strong>Анализ позиции</strong><span id="auto-indicator">● AUTO</span></div><div id="maia-progress-row" hidden><div class="progress-line"><span>Maia 3</span><span id="maia-progress-time"></span></div><div class="progress-track"><div id="maia-progress-bar"></div></div></div><div id="sf-progress-row" hidden><div class="progress-line"><span>Stockfish 18</span><span id="sf-progress-time"></span></div><div class="progress-track"><div id="sf-progress-bar"></div></div></div><div id="class-progress-row" hidden><div class="progress-line"><span>Классификация</span><span id="class-progress-time"></span></div><div class="progress-track"><div id="class-progress-bar"></div></div></div><div id="arrow-progress-row" hidden><div class="progress-line"><span>Отрисовка стрелок</span><span id="arrow-progress-time"></span></div><div class="progress-track"><div id="arrow-progress-bar"></div></div></div><div id="cache-count">Кеш: —</div></section><div class="board-tools">
           <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
           <button id="reset">Новая игра</button
           ><button id="edit" aria-expanded="false" aria-controls="editor">
@@ -113,6 +113,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=2.16.0"></script>
+    <script type="module" src="./app.js?v=2.17.0"></script>
   </body>
 </html>
