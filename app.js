@@ -110,12 +110,12 @@ board.append(svg);
 let ownPreview=null, ownRequest=0;
 let arrowKey;
 let activeAnimations = [];
-let candidates=[], selectedRoot='', chosenByUser=false, tacticGrades=new Map(), tacticFen='', showOpponent=false;
+let candidates=[], selectedRoot='', chosenByUser=false, tacticGrades=new Map(), tacticFen='', arrowSide='both';
 let latestStats={}, latestTop=null;
 let replies=[], replyRoot='', chosenReply='', replyManual=false;
 function clearReplies(){replies=[];replyRoot='';chosenReply='';replyManual=false;}
 const settingsKey='chm-settings-v3';
-const settingsIds=['live-updates','tactical-view','show-eval','classify-live','show-nps','use-cache','parallel-checks','hash-size','time-limit','pv-length','maia-threads'];
+const settingsIds=['live-updates','tactical-view','show-eval','classify-live','show-nps','use-cache','parallel-checks','hash-size','time-limit','pv-length','maia-threads','keep-screen'];
 try {const prefs=JSON.parse(localStorage.getItem(settingsKey)||'{}');for(const id of settingsIds){const el=$(id);if(prefs[id]!==undefined){if(el.type==='checkbox')el.checked=!!prefs[id];else el.value=String(prefs[id]);}}} catch{}
 function savePreferences(){try{localStorage.setItem(settingsKey,JSON.stringify(Object.fromEntries(settingsIds.map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value]))));}catch{}}
 function liveEnabled(){return $('live-updates').checked;}
@@ -153,15 +153,15 @@ function renderTacticPanel(){
   const replyKey=JSON.stringify(replyChoices);
   if(replySelect.dataset.key!==replyKey){replySelect.replaceChildren();for(const x of replyChoices)replySelect.add(new Option(x.label,x.u));replySelect.dataset.key=replyKey;}
   $('reply-row').hidden=replyChoices.length===0;replySelect.disabled=!replyChoices.length;if(chosenReply)replySelect.value=chosenReply;
-  $('view-own').setAttribute('aria-pressed',String(!showOpponent));$('view-opponent').setAttribute('aria-pressed',String(showOpponent));
+  $('view-both').setAttribute('aria-pressed',String(arrowSide==='both'));$('view-own').setAttribute('aria-pressed',String(arrowSide==='own'));$('view-opponent').setAttribute('aria-pressed',String(arrowSide==='opponent'));
   const steps=getSteps(), list=$('tactic-steps');
-  const signature=JSON.stringify([showOpponent,flipped,steps.map(x=>[x.u,x.ply,tacticGrades.get(gradeKey(x))||'',x.description])]);
+  const signature=JSON.stringify([arrowSide,flipped,steps.map(x=>[x.u,x.ply,tacticGrades.get(gradeKey(x))||'',x.description])]);
   if(list.dataset.key!==signature){
     list.dataset.key=signature;list.replaceChildren();
     if(!steps.length){const empty=document.createElement('small');empty.textContent='Продолжение появится по мере расчёта.';list.append(empty);}
     for(const step of steps){
       const row=document.createElement('div');row.className='tactic-step';
-      const own=step.color===mySide();row.classList.toggle('step-muted',own===showOpponent);
+      const own=step.color===mySide();row.classList.toggle('step-muted',arrowSide!=='both'&&(own?arrowSide!=='own':arrowSide!=='opponent'));
       const grade=tacticGrades.get(gradeKey(step));const number=document.createElement('span');number.className='step-number';number.textContent=step.ply;number.style.background=gradeColor(grade);
       const text=document.createElement('div');const name=document.createElement('strong');name.textContent=step.san+' · '+(own?'Вы':'Ответ');const desc=document.createElement('small');desc.textContent=step.description+(grade?' · '+grade:' · без оценки');text.append(name,desc);row.append(number,text);list.append(row);
     }
@@ -294,16 +294,15 @@ function drawArrows(){
   if(!editing){
     if(ownPreview)display=ownPreview.arrows.map(u=>({u,color:ownPreview.colors?.[u]||'#868b92'}));
     else if($('tactical-view').checked){
-      const side=showOpponent?(mySide()==='w'?'b':'w'):mySide();
-      display=getSteps().filter(step=>step.color===side).map(step=>({u:step.u,number:step.ply,color:gradeColor(tacticGrades.get(gradeKey(step))),future:step.ply>1}));
-    }else if(game.turn()===(showOpponent?(mySide()==='w'?'b':'w'):mySide())){
+      display=getSteps().filter(step=>arrowSide==='both'||(arrowSide==='own'?(step.color===mySide()):(step.color!==mySide()))).map(step=>({u:step.u,number:step.ply,color:gradeColor(tacticGrades.get(gradeKey(step))),future:step.ply>1,own:step.color===mySide()}));
+    }else if(arrowSide==='both'||(arrowSide==='own'?game.turn()===mySide():game.turn()!==mySide())){
       display=arrows.map(u=>({u,color:arrowColors[u]||'#868b92'}));
     }
   }
   const key=JSON.stringify([flipped,display]);if(arrowKey===key)return;arrowKey=key;
   const previous=new Map(Array.from(svg.children,el=>[el.dataset.key,el]));const next=new Set();const labels=[];
   for(const [i,item] of display.entries()){
-    const {u,color,number,future}=item;const id=u+'|'+(number||i);
+    const {u,color,number,future,own}=item;const id=u+'|'+(number||i);
     let [x,y]=xy(u.slice(0,2)),[a,b]=xy(u.slice(2,4));x=x*100+50;y=y*100+50;a=a*100+50;b=b*100+50;
     const angle=Math.atan2(b-y,a-x), dx=Math.cos(angle),dy=Math.sin(angle);
     let cx=(x+a)/2-dy*23,cy=(y+b)/2+dx*23;
@@ -311,7 +310,7 @@ function drawArrows(){
     cx=Math.max(22,Math.min(778,cx));cy=Math.max(22,Math.min(778,cy));labels.push([cx,cy]);
     let el=previous.get(id);if(!el){el=document.createElementNS('http://www.w3.org/2000/svg','g');el.dataset.key=id;svg.append(el);}
     const body=`<path d="M${x} ${y} L${a-25*dx} ${b-25*dy}" stroke="${color}" stroke-width="16" stroke-linecap="round" ${future?'stroke-dasharray="20 8"':''}/><path d="M${a} ${b} L${a-35*Math.cos(angle-.55)} ${b-35*Math.sin(angle-.55)} L${a-35*Math.cos(angle+.55)} ${b-35*Math.sin(angle+.55)} Z" fill="${color}"/>`+
-      (number?`<circle cx="${cx}" cy="${cy}" r="20" fill="${color}" stroke="#202020" stroke-width="3"/><text x="${cx}" y="${cy}" dominant-baseline="central" text-anchor="middle" font-size="25" fill="#fff" font-weight="800" stroke="#151515" stroke-width="1" paint-order="stroke">${number}</text>`: '');
+      (number?`<circle cx="${cx}" cy="${cy}" r="20" fill="${color}" stroke="${own?'#f6f6ef':'#202020'}" stroke-width="4"/><text x="${cx}" y="${cy}" dominant-baseline="central" text-anchor="middle" font-size="25" fill="#fff" font-weight="800" stroke="#151515" stroke-width="1" paint-order="stroke">${number}</text>`: '');
     if(el.dataset.markup!==body){el.innerHTML=body;el.dataset.markup=body;}next.add(id);
   }
   for(const [id,el] of previous)if(!next.has(id))el.remove();
@@ -992,6 +991,7 @@ $('clear').onclick = () => {
   syncFen();
   render();
 };
+$('quick-clear').onclick=()=>{if(!editing)$('edit').onclick();$('clear').onclick();};
 $('turn').onclick = () => {
   turn = turn === 'w' ? 'b' : 'w';
   syncFen();
@@ -1014,20 +1014,52 @@ $('load').onclick = () => {
 };
 $('branch-select').onchange=()=>{selectedRoot=$('branch-select').value;chosenByUser=true;clearReplies();renderTacticPanel();drawArrows();classifyBranch();};
 $('reply-select').onchange=()=>{chosenReply=$('reply-select').value;replyManual=true;renderTacticPanel();drawArrows();classifyBranch(false);};
-$('view-own').onclick=()=>{showOpponent=false;renderTacticPanel();drawArrows();};
-$('view-opponent').onclick=()=>{showOpponent=true;renderTacticPanel();drawArrows();};
+$('view-both').onclick=()=>{arrowSide='both';renderTacticPanel();drawArrows();};
+$('view-own').onclick=()=>{arrowSide='own';renderTacticPanel();drawArrows();};
+$('view-opponent').onclick=()=>{arrowSide='opponent';renderTacticPanel();drawArrows();};
 $('maia-threads').disabled=globalThis.crossOriginIsolated!==true;
 $('thread-info').textContent='Stockfish: 1 поток на движок · Maia: '+maiaThreads()+' поток(а)'+(globalThis.crossOriginIsolated===true?'':' · браузер без изоляции');
+let screenLock=null, wakePending=false, wakeEpoch=0;
+function wakeStatus(text){$('wake-status').textContent=text;}
+function releaseScreenLock(){
+  wakeEpoch++;
+  const held=screenLock;screenLock=null;
+  if(held&&!held.released)held.release().catch(()=>{});
+}
+async function ensureScreenLock(){
+  if(!$('keep-screen').checked){releaseScreenLock();wakeStatus('');return;}
+  if(!navigator.wakeLock){wakeStatus('Браузер не поддерживает удержание экрана.');return;}
+  if(document.visibilityState!=='visible'||wakePending||(screenLock&&!screenLock.released))return;
+  const epoch=wakeEpoch;wakePending=true;
+  try{
+    const lock=await navigator.wakeLock.request('screen');
+    if(epoch!==wakeEpoch||!$('keep-screen').checked||document.visibilityState!=='visible'){
+      await lock.release().catch(()=>{});return;
+    }
+    screenLock=lock;wakeStatus('Экран активен, пока сайт открыт.');
+    lock.addEventListener('release',()=>{
+      if(screenLock===lock){screenLock=null;wakeStatus('Удержание экрана приостановлено системой.');}
+    });
+  }catch{wakeStatus('Система не разрешила удерживать экран.');}
+  finally{wakePending=false;if(epoch!==wakeEpoch&&$('keep-screen').checked&&document.visibilityState==='visible')void ensureScreenLock();}
+}
+function resumeScreen(){if(document.visibilityState==='visible'){void ensureScreenLock();arrowKey=undefined;drawArrows();}else releaseScreenLock();}
+document.addEventListener('visibilitychange',resumeScreen);
+window.addEventListener('pageshow',resumeScreen);
+window.addEventListener('focus',resumeScreen);
+window.addEventListener('pagehide',releaseScreenLock);
+document.addEventListener('pointerdown',()=>{void ensureScreenLock();},{passive:true});
 for(const id of settingsIds)$(id).onchange=()=>{
-  savePreferences();configureEngines();
+  savePreferences();if(id==='keep-screen'){void ensureScreenLock();return;}configureEngines();
   $('thread-info').textContent='Stockfish: 1 поток на движок · Maia: '+maiaThreads()+' поток(а)'+(globalThis.crossOriginIsolated===true?'':' · браузер без изоляции');
   if(id==='show-eval'||id==='show-nps'){applyVisibility();return;}
-  if(id==='pv-length'||id==='tactical-view'){if(!$('tactical-view').checked)showOpponent=false;renderTacticPanel();drawArrows();if(!activeAnalysis){invalidateBranch();branchBusy=false;classifyBranch();}return;}
+  if(id==='pv-length'||id==='tactical-view'){if(!$('tactical-view').checked)arrowSide='both';renderTacticPanel();drawArrows();if(!activeAnalysis){invalidateBranch();branchBusy=false;classifyBranch();}return;}
   if(id==='classify-live'&&!gradesEnabled()){reviewGen++;reviewer.cancel();tacticGrades.clear();arrowColors={};renderTacticPanel();drawArrows();}
   if(id==='use-cache'&&!$('use-cache').checked){positionCache.clear();maiaPredictions.clear();}
   if($('auto').checked||activeAnalysis)analyse();else{renderTacticPanel();drawArrows();}
 };
 configureEngines();applyVisibility();
+void ensureScreenLock();
 render();
 $('status').textContent = 'Готово';
 queueAuto();scheduleReview();

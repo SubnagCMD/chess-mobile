@@ -12,12 +12,12 @@
     <link rel="icon" href="./logo.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
     <link rel="stylesheet" href="./style.css?v=3.0.0" />
-  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 32px) !important; }#progress-panel{background:#262421;border-radius:8px;padding:7px 10px;margin:6px 0;font-size:11px;line-height:1.25;color:#eee} .progress-line{display:flex;justify-content:space-between;gap:6px;align-items:center;font-variant-numeric:tabular-nums} .progress-track{height:4px;background:#45433f;border-radius:4px;overflow:hidden;margin:3px 0 5px}.progress-track>div{height:100%;background:#4285ed;transition:width .15s}#maia-progress-bar{background:#81b64c}#class-progress-bar{background:#20d5ef}#auto-indicator{color:#81b64c}#cache-count{color:#aaa}#progress-panel [hidden]{display:none!important}</style></head>
+  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 32px) !important; }#progress-panel{background:#262421;border-radius:8px;padding:7px 10px;margin:6px 0;font-size:11px;line-height:1.25;color:#eee} .progress-line{display:flex;justify-content:space-between;gap:6px;align-items:center;font-variant-numeric:tabular-nums} .progress-track{height:4px;background:#45433f;border-radius:4px;overflow:hidden;margin:3px 0 5px}.progress-track>div{height:100%;background:#4285ed;transition:width .15s}#maia-progress-bar{background:#81b64c}#class-progress-bar{background:#20d5ef}#auto-indicator{color:#81b64c}#cache-count{color:#aaa}#progress-panel [hidden]{display:none!important}.tactic-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.tactic-tabs button{padding:6px 4px;white-space:normal}.board-tools{grid-template-columns:repeat(5,minmax(0,1fr));margin-top:8px}.board-tools button{white-space:normal;line-height:1.2;padding:7px 3px;min-height:38px}@media(max-width:420px){.board-tools{grid-template-columns:repeat(3,minmax(0,1fr))}.board-tools button{font-size:.76rem}}#wake-status:empty{display:none}</style></head>
   <body>
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>3.0</span>
+      <span>3.1</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
@@ -26,24 +26,12 @@
         </div>
         <label>Режим доски <select id="play-mode"><option value="free">Свободная доска — обе стороны</option><option value="opponent">Игра против Maia</option></select></label><p id="my-side" role="status"></p>
         <div id="board" aria-label="Клетки доски"></div>
-<section id="tactic-panel" class="tactical-panel" aria-label="Продолжение">
-  <div class="tactic-header"><strong>Продолжение</strong><span id="branch-source" class="muted"></span></div>
-  <label for="branch-select">Ветка <select id="branch-select" disabled></select></label>
-  <label id="reply-row" for="reply-select" hidden>Ответ Stockfish <select id="reply-select" disabled></select></label>
-  <div class="tactic-tabs" role="group" aria-label="Чьи стрелки показывать">
-    <button id="view-own" type="button" aria-pressed="true">Мои ходы</button>
-    <button id="view-opponent" type="button" aria-pressed="false">Ответы</button>
-  </div>
-  <div id="tactic-steps"></div>
-  <small>Цифры — порядок полуходов. Пунктир — будущий ход; серый — ещё не оценён.</small>
-</section>
-<p id="engine-stats" class="engine-stats">Depth — · NPS —</p>
-        <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. ACPL* ограничен 600 cp; матовые ошибки учитываются условно.</small><section id="progress-panel" aria-label="Ход анализа"><div class="progress-line"><strong>Анализ позиции</strong><span id="auto-indicator">● AUTO</span></div><div id="maia-progress-row" hidden><div class="progress-line"><span>Maia 3</span><span id="maia-progress-time"></span></div><div class="progress-track"><div id="maia-progress-bar"></div></div></div><div id="sf-progress-row" hidden><div class="progress-line"><span>Stockfish 18</span><span id="sf-progress-time"></span></div><div class="progress-track"><div id="sf-progress-bar"></div></div></div><div id="class-progress-row" hidden><div class="progress-line"><span>Классификация</span><span id="class-progress-time"></span></div><div class="progress-track"><div id="class-progress-bar"></div></div></div><div id="arrow-progress-row" hidden><div class="progress-line"><span>Отрисовка стрелок</span><span id="arrow-progress-time"></span></div><div class="progress-track"><div id="arrow-progress-bar"></div></div></div><div id="cache-count">Кеш: —</div></section><div class="board-tools">
+        <div class="board-tools">
           <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
           <button id="reset">Новая игра</button
           ><button id="edit" aria-expanded="false" aria-controls="editor">
             Редактор
-          </button>
+          </button><button id="quick-clear" type="button" title="Открыть редактор и очистить позицию">Очистить доску</button>
         </div>
         <section class="panel" id="editor" hidden>
           <h2>Редактор позиции</h2>
@@ -67,6 +55,24 @@
           <button id="load" class="primary">Применить FEN</button>
           <p id="editor-error" class="feedback" role="status"></p>
         </section>
+
+
+<section id="progress-panel" aria-label="Ход анализа"><div class="progress-line"><strong>Анализ позиции</strong><span id="auto-indicator">● AUTO</span></div><div id="maia-progress-row" hidden><div class="progress-line"><span>Maia 3</span><span id="maia-progress-time"></span></div><div class="progress-track"><div id="maia-progress-bar"></div></div></div><div id="sf-progress-row" hidden><div class="progress-line"><span>Stockfish 18</span><span id="sf-progress-time"></span></div><div class="progress-track"><div id="sf-progress-bar"></div></div></div><div id="class-progress-row" hidden><div class="progress-line"><span>Классификация</span><span id="class-progress-time"></span></div><div class="progress-track"><div id="class-progress-bar"></div></div></div><div id="arrow-progress-row" hidden><div class="progress-line"><span>Отрисовка стрелок</span><span id="arrow-progress-time"></span></div><div class="progress-track"><div id="arrow-progress-bar"></div></div></div><div id="cache-count">Кеш: —</div></section>
+<p id="engine-stats" class="engine-stats">Depth — · NPS —</p>
+        <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. ACPL* ограничен 600 cp; матовые ошибки учитываются условно.</small>
+<section id="tactic-panel" class="tactical-panel" aria-label="Продолжение">
+  <div class="tactic-header"><strong>Продолжение</strong><span id="branch-source" class="muted"></span></div>
+  <label for="branch-select">Ветка <select id="branch-select" disabled></select></label>
+  <label id="reply-row" for="reply-select" hidden>Ответ Stockfish <select id="reply-select" disabled></select></label>
+  <div class="tactic-tabs" role="group" aria-label="Чьи стрелки показывать">
+    <button id="view-both" type="button" aria-pressed="true">Обе стороны</button>
+    <button id="view-own" type="button" aria-pressed="false">Мои ходы</button>
+    <button id="view-opponent" type="button" aria-pressed="false">Ответы</button>
+  </div>
+  <div id="tactic-steps"></div>
+  <small>Цифры — порядок полуходов. Контур номера: светлый — ваш ход, тёмный — ответ. Пунктир — будущий ход; серый — ещё не оценён.</small>
+</section>
+
       </section>
       <aside class="sidebar" aria-label="Инструменты анализа">
         <section class="panel">
@@ -108,6 +114,8 @@
           <details id="performance-settings">
   <summary>Производительность</summary>
   <div class="performance-options">
+    <label class="toggle"><input type="checkbox" id="keep-screen" checked> Не гасить экран во время работы</label>
+    <small id="wake-status" role="status"></small>
     <label class="toggle"><input type="checkbox" id="live-updates" checked> Обновление стрелок в реальном времени</label>
     <label class="toggle"><input type="checkbox" id="tactical-view" checked> Тактическая ветка</label>
     <label class="toggle"><input type="checkbox" id="show-eval" checked> Полоска и оценка преимущества</label>
@@ -144,6 +152,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=3.0.0"></script>
+    <script type="module" src="./app.js?v=3.1.0"></script>
   </body>
 </html>
