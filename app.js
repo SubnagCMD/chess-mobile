@@ -1,7 +1,8 @@
 import { Maia3 } from './maia/lib/index.web.js';
 import { Chess } from './vendor/chess-1.4.0.js';
-import { Engine } from './engine.js?v=2.6.0';
-import { sound, unlockSound } from './sound.js?v=2.6.0';
+import { Engine } from './engine.js?v=3.0.0';
+import { buildSteps } from './tactics.js?v=3.0.0';
+import { sound, unlockSound } from './sound.js?v=3.0.0';
 const $ = (id) => document.getElementById(id),
   files = 'abcdefgh',
   names = {
@@ -109,6 +110,74 @@ board.append(svg);
 let ownPreview=null, ownRequest=0;
 let arrowKey;
 let activeAnimations = [];
+let candidates=[], selectedRoot='', chosenByUser=false, tacticGrades=new Map(), tacticFen='', showOpponent=false;
+let latestStats={}, latestTop=null;
+let replies=[], replyRoot='', chosenReply='', replyManual=false;
+function clearReplies(){replies=[];replyRoot='';chosenReply='';replyManual=false;}
+const settingsKey='chm-settings-v3';
+const settingsIds=['live-updates','tactical-view','show-eval','classify-live','show-nps','use-cache','parallel-checks','hash-size','time-limit','pv-length','maia-threads'];
+try {const prefs=JSON.parse(localStorage.getItem(settingsKey)||'{}');for(const id of settingsIds){const el=$(id);if(prefs[id]!==undefined){if(el.type==='checkbox')el.checked=!!prefs[id];else el.value=String(prefs[id]);}}} catch{}
+function savePreferences(){try{localStorage.setItem(settingsKey,JSON.stringify(Object.fromEntries(settingsIds.map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value]))));}catch{}}
+function liveEnabled(){return $('live-updates').checked;}
+function gradesEnabled(){return $('classify-live').checked;}
+function hashSize(){return Math.max(8,Math.min(128,+$('hash-size').value||32));}
+function budget(){return Math.max(300,Math.min(12000,+$('time-limit').value||4000));}
+function gradeColor(grade){return iconColors[categories.indexOf(grade)]||'#868b92';}
+function clearTactics(){candidates=[];selectedRoot='';chosenByUser=false;tacticGrades.clear();tacticFen='';latestStats={};latestTop=null;clearReplies();$('branch-source').textContent='';$('engine-stats').textContent='Depth — · NPS —';renderTacticPanel();}
+function gradeKey(step){return step.before+'|'+step.u;}
+function getSteps(){
+  const candidate=candidates.find(x=>x.u===selectedRoot);
+  if(!candidate||!tacticFen)return [];
+  const reply=replyRoot===selectedRoot&&replies.find(x=>x.pv[0]===chosenReply);
+  return buildSteps(tacticFen,reply?[candidate.u,...reply.pv]:candidate.pv,+$('pv-length').value||5);
+}
+function updateCandidates(fen,list,source){
+  tacticFen=fen;
+  const seen=new Set();
+  candidates=list.filter(x=>x.u&&!seen.has(x.u)&&seen.add(x.u));
+  const old=selectedRoot;if(!chosenByUser||!candidates.some(x=>x.u===selectedRoot))selectedRoot=candidates[0]?.u||'';if(old!==selectedRoot)clearReplies();
+  $('branch-source').textContent=source;
+  renderTacticPanel();
+  drawArrows();
+}
+function renderTacticPanel(){
+  const enabled=$('tactical-view').checked&&!editing&&!ownPreview;
+  $('tactic-panel').hidden=!enabled;
+  if(!enabled)return;
+  const select=$('branch-select'), choices=candidates.map((x,i)=>({u:x.u,label:(i+1)+'. '+(buildSteps(tacticFen,[x.u],1)[0]?.san||x.u)+(x.prob!==undefined?' · '+(x.prob*100).toFixed(1)+'%':'')}));
+  const key=JSON.stringify(choices);
+  if(select.dataset.key!==key){select.replaceChildren();for(const x of choices)select.add(new Option(x.label,x.u));select.dataset.key=key;}
+  select.disabled=!choices.length;if(selectedRoot)select.value=selectedRoot;
+  const replySelect=$('reply-select'), rootStep=selectedRoot&&tacticFen?buildSteps(tacticFen,[selectedRoot],1)[0]:null;
+  const replyChoices=rootStep&&replyRoot===selectedRoot?replies.map(x=>({u:x.pv[0],label:buildSteps(rootStep.after,[x.pv[0]],1)[0]?.san||x.pv[0]})):[];
+  const replyKey=JSON.stringify(replyChoices);
+  if(replySelect.dataset.key!==replyKey){replySelect.replaceChildren();for(const x of replyChoices)replySelect.add(new Option(x.label,x.u));replySelect.dataset.key=replyKey;}
+  $('reply-row').hidden=replyChoices.length===0;replySelect.disabled=!replyChoices.length;if(chosenReply)replySelect.value=chosenReply;
+  $('view-own').setAttribute('aria-pressed',String(!showOpponent));$('view-opponent').setAttribute('aria-pressed',String(showOpponent));
+  const steps=getSteps(), list=$('tactic-steps');
+  const signature=JSON.stringify([showOpponent,flipped,steps.map(x=>[x.u,x.ply,tacticGrades.get(gradeKey(x))||'',x.description])]);
+  if(list.dataset.key!==signature){
+    list.dataset.key=signature;list.replaceChildren();
+    if(!steps.length){const empty=document.createElement('small');empty.textContent='Продолжение появится по мере расчёта.';list.append(empty);}
+    for(const step of steps){
+      const row=document.createElement('div');row.className='tactic-step';
+      const own=step.color===mySide();row.classList.toggle('step-muted',own===showOpponent);
+      const grade=tacticGrades.get(gradeKey(step));const number=document.createElement('span');number.className='step-number';number.textContent=step.ply;number.style.background=gradeColor(grade);
+      const text=document.createElement('div');const name=document.createElement('strong');name.textContent=step.san+' · '+(own?'Вы':'Ответ');const desc=document.createElement('small');desc.textContent=step.description+(grade?' · '+grade:' · без оценки');text.append(name,desc);row.append(number,text);list.append(row);
+    }
+  }
+  $('engine-stats').hidden=!$('show-nps').checked;
+  $('engine-stats').textContent=latestStats.depth?'Depth '+latestStats.depth+' · '+(latestStats.nps?Math.round(latestStats.nps).toLocaleString('ru-RU')+' NPS':'NPS —'):'Depth — · NPS —';
+}
+function applyVisibility(){
+  $('eval').hidden=!$('show-eval').checked;
+  $('material').hidden=!$('show-eval').checked;
+  $('engine-stats').hidden=!$('show-nps').checked;
+  if(latestTop)publishStats(latestStats,latestTop);
+  else if(!$('show-eval').checked) $('status').textContent=activeAnalysis?'Анализ…':'Готово';
+  render();
+}
+
 
 function render(move) {
   if (move || editing) {
@@ -171,8 +240,8 @@ function render(move) {
     if (move.flags.includes('q'))
       animatePiece('a' + move.to[1], 'd' + move.to[1]);
   }
-  drawArrows();
-  const n = material(shown);
+  renderTacticPanel();drawArrows();
+  const n = $('show-eval').checked ? material(shown) : 0;
   $('turn-label').textContent = ownPreview ? 'Разбор вашего хода: '+ownPreview.move.san : editing
     ? 'Редактор позиции'
     : mate
@@ -220,34 +289,32 @@ function animatePiece(from, to) {
   animation.onfinish = animation.oncancel = cleanup;
 }
 
-function drawArrows() {
-  const style = $('style').value;
-  const key = [flipped, style, JSON.stringify(ownPreview?.colors || arrowColors), ...(ownPreview ? ownPreview.arrows : arrows)].join(',');
-  if (arrowKey === key) return;
-  arrowKey = key;
-  const markup = [];
-  (ownPreview ? ownPreview.arrows : arrows).forEach((m, i) => {
-    let [x, y] = xy(m.slice(0, 2)),
-      [a, b] = xy(m.slice(2, 4));
-    x = x * 100 + 50;
-    y = y * 100 + 50;
-    a = a * 100 + 50;
-    b = b * 100 + 50;
-    let angle = Math.atan2(b - y, a - x),
-      c =
-        $('style').value === 'Engine'
-          ? i
-            ? '#ffaf00'
-            : '#aa46ff'
-          : i
-            ? '#5aa5dc'
-            : '#2dcd96';
-    if (ownPreview) c = ownPreview.colors?.[m] || "#a3a3a3"; else if(arrowColors[m]) c=arrowColors[m];
-    markup.push(
-      `<g><path d="M${x} ${y} L${a - 22 * Math.cos(angle)} ${b - 22 * Math.sin(angle)}" stroke="${c}" stroke-width="15" opacity=".8"/><path d="M${a} ${b} L${a - 35 * Math.cos(angle - 0.5)} ${b - 35 * Math.sin(angle - 0.5)} L${a - 35 * Math.cos(angle + 0.5)} ${b - 35 * Math.sin(angle + 0.5)} Z" fill="${c}"/></g>`,
-    );
-  });
-  svg.innerHTML = markup.join('');
+function drawArrows(){
+  let display=[];
+  if(!editing){
+    if(ownPreview)display=ownPreview.arrows.map(u=>({u,color:ownPreview.colors?.[u]||'#868b92'}));
+    else if($('tactical-view').checked){
+      const side=showOpponent?(mySide()==='w'?'b':'w'):mySide();
+      display=getSteps().filter(step=>step.color===side).map(step=>({u:step.u,number:step.ply,color:gradeColor(tacticGrades.get(gradeKey(step))),future:step.ply>1}));
+    }else if(game.turn()===(showOpponent?(mySide()==='w'?'b':'w'):mySide())){
+      display=arrows.map(u=>({u,color:arrowColors[u]||'#868b92'}));
+    }
+  }
+  const key=JSON.stringify([flipped,display]);if(arrowKey===key)return;arrowKey=key;
+  const previous=new Map(Array.from(svg.children,el=>[el.dataset.key,el]));const next=new Set();const labels=[];
+  for(const [i,item] of display.entries()){
+    const {u,color,number,future}=item;const id=u+'|'+(number||i);
+    let [x,y]=xy(u.slice(0,2)),[a,b]=xy(u.slice(2,4));x=x*100+50;y=y*100+50;a=a*100+50;b=b*100+50;
+    const angle=Math.atan2(b-y,a-x), dx=Math.cos(angle),dy=Math.sin(angle);
+    let cx=(x+a)/2-dy*23,cy=(y+b)/2+dx*23;
+    if(labels.some(([lx,ly])=>Math.hypot(cx-lx,cy-ly)<40)){cx+=(dx+dy)*40;cy+=(dy-dx)*40;}
+    cx=Math.max(22,Math.min(778,cx));cy=Math.max(22,Math.min(778,cy));labels.push([cx,cy]);
+    let el=previous.get(id);if(!el){el=document.createElementNS('http://www.w3.org/2000/svg','g');el.dataset.key=id;svg.append(el);}
+    const body=`<path d="M${x} ${y} L${a-25*dx} ${b-25*dy}" stroke="${color}" stroke-width="16" stroke-linecap="round" ${future?'stroke-dasharray="20 8"':''}/><path d="M${a} ${b} L${a-35*Math.cos(angle-.55)} ${b-35*Math.sin(angle-.55)} L${a-35*Math.cos(angle+.55)} ${b-35*Math.sin(angle+.55)} Z" fill="${color}"/>`+
+      (number?`<circle cx="${cx}" cy="${cy}" r="20" fill="${color}" stroke="#202020" stroke-width="3"/><text x="${cx}" y="${cy}" dominant-baseline="central" text-anchor="middle" font-size="25" fill="#fff" font-weight="800" stroke="#151515" stroke-width="1" paint-order="stroke">${number}</text>`: '');
+    if(el.dataset.markup!==body){el.innerHTML=body;el.dataset.markup=body;}next.add(id);
+  }
+  for(const [id,el] of previous)if(!next.has(id))el.remove();
 }
 
 const categories = ['Brilliant','Great','Best','Excellent','Good','Inaccuracy','Mistake','Miss','Blunder'];
@@ -281,7 +348,7 @@ function renderStats() {
   const elo=estimateElo(mine), acpl=mine.length?Math.round(mine.reduce((n,r)=>n+r.cp,0)/mine.length):'—';
   $("live-accuracy").textContent="Точность: "+accuracy+" · ACPL*: "+acpl+" · проверено "+mine.length+" / "+total;
   $("live-elo").textContent=elo===null?'Недостаточно данных':"≈ "+elo+(mine.length<20||mine.length<total?' · предварительно':'');
-  $("my-side").textContent = $("play-mode").value === "free" ? "Свободная доска · обе стороны" : "Вы играете за " + (flipped ? "чёрных" : "белых");
+  $("my-side").textContent = $("play-mode").value === "free" ? "Свободная доска · ваши "+(flipped?"чёрные":"белые")+" (снизу)" : "Вы играете за " + (flipped ? "чёрных" : "белых");
   for (const block of document.querySelectorAll(".report-side[data-color]")) block.firstChild.textContent = sideLabel(block.dataset.color);
   const key=JSON.stringify([flipped,editing,last?.to,game.fen(),records]);
   if(key===statsKey) return; statsKey=key;
@@ -366,7 +433,7 @@ function play(choice) {
   scheduleReview();
 }
 const reportEngine = new Engine();
-const persistentKey='chess-evaluations-v215-sf18';
+const persistentKey='chess-evaluations-v3-sf18';
 const moveCache = new Map();
 try {const saved=JSON.parse(localStorage.getItem(persistentKey)||'[]');for(const [k,v] of saved.slice(-1500))if(typeof k==='string'&&v&&typeof v.category==='string')moveCache.set(k,v);}catch(e){}
 let cacheTimer;
@@ -374,24 +441,45 @@ function flushCache(){try{localStorage.setItem(persistentKey,JSON.stringify([...
 addEventListener('pagehide',flushCache);
 let arrowColors={};
 const cacheKey = (fen,depth,u) => `${fen}|${depth}|${u}`;
-function remember(k,v){moveCache.delete(k);moveCache.set(k,v);if(moveCache.size>1500)moveCache.delete(moveCache.keys().next().value);clearTimeout(cacheTimer);cacheTimer=setTimeout(flushCache,500);}
-function scored(fen,u,lines,p,depth){const b=new Chess(fen), best=lines[0];let category=classify(best,p,offered(new Chess(fen),u));if(category==='Best'&&lines[1]&&ep(best)-ep(lines[1])>=.15&&best.depth>=18)category='Great';const v={category,...metrics(best,p,lines,b.moves().length),rawCp:best.mate===null&&p.mate===null?Math.max(0,best.cp-p.cp):null,top:best.pv[0]===u,eval:p.cp};remember(cacheKey(fen,depth,u),v);return v;}
+function remember(k,v){if(!$('use-cache').checked)return;moveCache.delete(k);moveCache.set(k,v);if(moveCache.size>1500)moveCache.delete(moveCache.keys().next().value);clearTimeout(cacheTimer);cacheTimer=setTimeout(flushCache,500);}
+function cached(fen,depth,u){
+  if(!$('use-cache').checked)return;
+  for(let d=depth;d<=30;d++){const v=moveCache.get(cacheKey(fen,d,u));if(v)return v;}
+  // Short searches may end before the target. Actual depth remains explicit.
+  for(let d=depth-1;d>=8;d--){const v=moveCache.get(cacheKey(fen,d,u));if(v)return v;}
+}
+const sacrificeCache=new Map();
+function classifyLine(fen,lines,p){
+  const best=lines[0];if(!best||!p)return null;
+  const key=fen+'|'+p.pv[0];if(!sacrificeCache.has(key)){sacrificeCache.set(key,offered(new Chess(fen),p.pv[0]));if(sacrificeCache.size>512)sacrificeCache.delete(sacrificeCache.keys().next().value);}
+  let category=classify(best,p,sacrificeCache.get(key));
+  if(category==='Best'&&lines[1]&&lines[1].depth===best.depth&&ep(best)-ep(lines[1])>=.15&&best.depth>=18)category='Great';
+  return category;
+}
+function scored(fen,u,lines,p,depth){
+  const b=new Chess(fen),best=lines[0],category=classifyLine(fen,lines,p),actualDepth=Math.min(best.depth,p.depth);
+  const v={category,...metrics(best,p,lines,b.moves().length),rawCp:best.mate===null&&p.mate===null?Math.max(0,best.cp-p.cp):null,top:best.pv[0]===u,eval:p.cp,depth:actualDepth};
+  remember(cacheKey(fen,actualDepth,u),v);return v;
+}
+
 const previewEngine=new Engine();
 const analysis = new Engine(),
-  reviewer = new Engine();
+  reviewer = new Engine(), tacticEngine = new Engine();
+const engines=[analysis,reviewer,previewEngine,reportEngine,tacticEngine];
+function configureEngines(){for(const engine of engines)engine.setHash(hashSize());}
 const uci = (m) => m.from + m.to + (m.promotion || '');
 const moveU = (b, u) =>
   b.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
 function changed(move) {
   closeOwnPreview();
-  reportGen++; reportEngine.cancel(); $('game-report').textContent = ''; $('report-button').disabled=false;
+  reportGen++; reportEngine.cancel(); invalidateBranch(); branchBusy=false; $('game-report').textContent = ''; $('report-button').disabled=false;
   generation++; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
-  analysis.cancel();
-  arrows = []; arrowColors={};
+  analysis.cancel(); tacticEngine.cancel();
+  arrows = []; arrowColors={}; clearTactics();
   $('review').textContent = '';
   $('fill').style.width = '50%';
   $('status').textContent = game.isGameOver() ? 'Партия завершена' : 'Готово';
-  if(move){const v=moveCache.get(cacheKey(move.before,numberSetting('depth'),uci(move)));if(v){const ply=trail.length;records=records.filter(r=>r.ply!==ply);records.push({color:move.color,...v,fen:move.after,ply});$('review').textContent=move.san+' — '+v.category;}}
+  if(move){const v=cached(move.before,numberSetting('depth'),uci(move));if(v){const ply=trail.length;records=records.filter(r=>r.ply!==ply);records.push({color:move.color,...v,fen:move.after,ply});$('review').textContent=move.san+' — '+v.category;}}
   save();
   activeAnalysis=0;clearProgress();queueAuto();scheduleReview();
   render(move);
@@ -417,18 +505,68 @@ function humanScore(b, u, style) {
       ? v * 1.3 + attack * 0.15
       : v * 0.7 + attack * 0.5;
 }
-let maiaModel, maiaLoad, maiaChoices=[], maiaFen='';
-async function predictMaia(fen, elo, priorFens=trail.slice(-8).map(m=>m.before)) {
-  if (!maiaLoad) maiaLoad=(async()=>{ const m=new Maia3({variant:'5m',url:new URL('./maia/maia3_5m.onnx',import.meta.url).href,wasmPaths:new URL('./maia/',import.meta.url).href,numThreads:1,topK:0}); await m.load(); return m; })().catch(e=>{maiaLoad=null;throw e;});
-  maiaModel=await maiaLoad;
-  return maiaModel.predict({fen,priorFens,selfElo:elo,oppoElo:elo,topK:0});
+let maiaModel, maiaLoad, maiaChoices=[], maiaFen='', loadedThreads=0;
+function maiaThreads(){
+  if(globalThis.crossOriginIsolated!==true)return 1;
+  const cap=Math.max(1,Math.min(4,Math.floor((navigator.hardwareConcurrency||2)/2)));
+  return Math.max(1,Math.min(cap,+$('maia-threads').value||cap));
 }
+let maiaQueue=Promise.resolve(), maiaWorker=null, maiaWorkerFailed=false, maiaRequestId=0;
+const maiaPending=new Map();
+function failMaiaWorker(error){
+  maiaWorkerFailed=true;maiaWorker?.terminate();maiaWorker=null;
+  for(const request of maiaPending.values()){clearTimeout(request.timer);request.reject(error);}
+  maiaPending.clear();
+}
+function predictInWorker(fen,elo,priorFens,threads){
+  return new Promise((resolve,reject)=>{
+    try{
+      if(!maiaWorker){
+        const w=new Worker(new URL('./maia-worker.js?v=3.0.0',import.meta.url),{type:'module'});maiaWorker=w;
+        w.onmessage=({data})=>{
+          const request=maiaPending.get(data.id);if(!request)return;maiaPending.delete(data.id);clearTimeout(request.timer);
+          if(data.error)request.reject(Error(data.error));else request.resolve({moves:new Map(data.moves)});
+        };
+        w.onerror=()=>failMaiaWorker(Error('Maia worker unavailable'));
+      }
+      const id=++maiaRequestId,timer=setTimeout(()=>failMaiaWorker(Error('Maia worker timed out')),45000);
+      maiaPending.set(id,{resolve,reject,timer});
+      maiaWorker.postMessage({id,fen,elo,priorFens,threads});
+    }catch(e){failMaiaWorker(e);reject(e);}
+  });
+}
+async function predictLocally(fen,elo,priorFens,threads,valid){
+  if(!maiaLoad||loadedThreads!==threads){
+    if(maiaModel&&typeof maiaModel.close==='function')await maiaModel.close();
+    loadedThreads=threads;
+    maiaLoad=(async()=>{const m=new Maia3({variant:'5m',url:new URL('./maia/maia3_5m.onnx',import.meta.url).href,wasmPaths:new URL('./maia/',import.meta.url).href,numThreads:threads,topK:0});await m.load();return m;})().catch(e=>{maiaLoad=null;throw e;});
+  }
+  maiaModel=await maiaLoad;if(!valid())throw Error('cancelled');return maiaModel.predict({fen,priorFens,selfElo:elo,oppoElo:elo,topK:0});
+}
+
+const maiaPredictions=new Map();
+function predictMaia(fen,elo,priorFens=trail.slice(-8).map(m=>m.before),valid=()=>true){
+  const key=JSON.stringify([fen,elo,priorFens]);
+  if($('use-cache').checked&&maiaPredictions.has(key))return Promise.resolve(maiaPredictions.get(key));
+  const run=async()=>{
+    if(!valid())throw Error('cancelled');
+    const threads=maiaThreads();
+    let result;
+    if(!maiaWorkerFailed){try{result=await predictInWorker(fen,elo,priorFens,threads);}catch(e){failMaiaWorker(e);}}
+    if(!result){if(!valid())throw Error('cancelled');result=await predictLocally(fen,elo,priorFens,threads,valid);}
+    if($('use-cache').checked){maiaPredictions.set(key,result);if(maiaPredictions.size>64)maiaPredictions.delete(maiaPredictions.keys().next().value);}
+    return result;
+  };
+  const result=maiaQueue.then(run);maiaQueue=result.catch(()=>{});return result;
+}
+
 function closeOwnPreview(){
   ownRequest++; previewEngine.cancel(); ownPreview=null; $('own-review-info').textContent=''; $('own-review').textContent='Разобрать последний ход';
 }
 $('own-review').onclick=async()=>{
   if(ownPreview){closeOwnPreview();render();return;}
   if(editing)return;
+  invalidateBranch();branchBusy=false;
   const i=$('play-mode').value==='free' ? trail.length-1 : trail.findLastIndex(m=>m.color===mySide());
   if(i<0){$('own-review-info').textContent='Сначала сделайте свой ход.';return;}
   const m=trail[i], g=++ownRequest, elo=+$('elo').value;
@@ -442,10 +580,10 @@ $('own-review').onclick=async()=>{
     const depth=numberSetting('depth'), colors={};
     let lines;
     for(const [u] of top){
-      let v=moveCache.get(cacheKey(m.before,depth,u));
+      let v=cached(m.before,depth,u);
       if(!v){
         if(!lines){lines=await previewEngine.search(m.before,Math.min(3,legal.size),1200,depth);if(g!==ownRequest)return;if(!lines.length)throw Error('Нет оценки');for(const line of lines)scored(m.before,line.pv[0],lines,line,depth);}
-        v=moveCache.get(cacheKey(m.before,depth,u));
+        v=cached(m.before,depth,u);
         if(!v){const p=(await previewEngine.search(m.before,1,1200,depth,u))[0];if(g!==ownRequest)return;if(p)v=scored(m.before,u,lines,p,depth);}
       }
       colors[u]=iconColors[categories.indexOf(v?.category)]||'#a3a3a3';
@@ -474,81 +612,182 @@ function startProgress(id,total=0,steps=0){$(id+'-row').hidden=false;progressRow
 function finishProgress(id,note=''){const v=progressRows[id];if(v){v.end=performance.now();v.done=true;v.note=note;paintProgress();}}
 function failProgress(){for(const v of Object.values(progressRows))if(!v.end){v.end=performance.now();v.error=true;}paintProgress();}
 function queueAuto(){clearTimeout(autoTimer);autoTimerPending=false;if($('auto').checked&&!editing&&!game.isGameOver()){autoTimerPending=true;autoTimer=setTimeout(()=>{autoTimerPending=false;if($('auto').checked&&!editing&&!game.isGameOver())analyse();},100);}}
-setInterval(()=>{if(activeAnalysis)paintProgress();},100);
-async function analyse() {
-  if($('report-button').disabled) return;
-  clearTimeout(autoTimer);autoTimerPending=false;
-  analysis.cancel();
-  let g = ++generation;
-  clearProgress();
-  if (editing || game.isGameOver()) {activeAnalysis=0;return;}
-  activeAnalysis=g;
-  arrows = []; arrowColors={}; maiaChoices=[]; $('maia-play').hidden=true; $('maia-info').textContent='';
-  drawArrows();
-  let fen = game.fen(),
-    style = $('style').value,
-    count = +$(game.turn() === 'w' ? 'wa' : 'ba').value;
-  $('status').textContent = 'Анализ…';
-  try {
-    startProgress('sf-progress',4000);
-    let r = await analysis.search(
-      fen,
-      Math.min(game.moves().length, style === 'Human' ? Math.max(2,count) : style === 'Engine' ? Math.max(2,count) : 10),
-      style === 'Engine' || style === 'Human' ? 4000 : 500 + (3500 * (+$('elo').value - 600)) / 2400,
-      numberSetting('depth'),
-    );
-    if (g !== generation) return;
-    if (!r.length) throw new Error('Stockfish returned no lines');
-    finishProgress('sf-progress');
-    let top = r[0],
-      cp = top.cp * (game.turn() === 'w' ? 1 : -1);
-    $('fill').style.width = 100 / (1 + Math.exp(-cp / 350)) + '%';
-    $('status').textContent =
-      top.mate !== null
-        ? 'Mate ' + top.mate
-        : (cp / 100).toFixed(2) + ' · depth ' + top.depth;
-    const depth=numberSetting('depth');
-    const baseline=r.slice();
-    for(const line of baseline){const u=line.pv[0];if(!moveCache.has(cacheKey(fen,depth,u)))scored(fen,u,baseline,line,depth);}
-    if(style==='Human'){
-      if($('play-mode').value==='opponent' && game.turn()===mySide()){ $('maia-info').textContent='Ваш ход. Maia играет за другую сторону.'; render(); return; }
-      $('maia-info').textContent='Maia 3 загружается…';
-      startProgress('maia-progress');
-      try {const result=await predictMaia(fen,+$('elo').value); if(g!==generation||game.fen()!==fen||$('style').value!=='Human')return;
-        finishProgress('maia-progress');
-        const legal=new Set(game.moves({verbose:true}).map(uci));
-        maiaChoices=[...result.moves].filter(([u])=>legal.has(u)).sort((a,b)=>b[1]-a[1]).slice(0,count); maiaFen=fen;
-        const colors={};
-        startProgress('class-progress',0,maiaChoices.length);
-        for(const [u] of maiaChoices){
-          let v=moveCache.get(cacheKey(fen,depth,u));
-          if(!v){const p=(await analysis.search(fen,1,1200,depth,u))[0];if(g!==generation||game.fen()!==fen)return;if(p)v=scored(fen,u,baseline,p,depth);}
-          progressRows['class-progress'].count++;paintProgress();
-          colors[u]=iconColors[categories.indexOf(v?.category)]||'#a3a3a3';
-        }
-        finishProgress('class-progress');
-        startProgress('arrow-progress'); arrowColors=colors; arrows=maiaChoices.map(([u])=>u); $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(p*100).toFixed(1)+'%').join(' · '); $('maia-play').hidden=$('play-mode').value!=='opponent'||!maiaChoices.length; render(); finishProgress('arrow-progress');
-      }catch(e){if(g===generation){failProgress();$('maia-info').textContent='Ошибка анализа Maia: '+e.message;}}
-      return;
-    }
-    if (style !== 'Engine' && top.mate === null) {
-      let near = r.filter((x) => x.mate === null && top.cp - x.cp <= 18);
-      near.sort(
-        (a, b) =>
-          humanScore(new Chess(fen), b.pv[0], style) +
-          b.cp -
-          (humanScore(new Chess(fen), a.pv[0], style) + a.cp),
-      );
-      r = [...near, ...r.filter((x) => !near.includes(x))];
-    }
-    startProgress('class-progress');
-    arrows = r.slice(0, count).map((x) => x.pv[0]);
-    arrowColors=Object.fromEntries(arrows.map(u=>[u,iconColors[categories.indexOf(moveCache.get(cacheKey(fen,depth,u))?.category)]||'#a3a3a3']));
-    finishProgress('class-progress');startProgress('arrow-progress');render();finishProgress('arrow-progress');
-  } catch (e) {
-    if (g === generation){failProgress();$('status').textContent = 'Ошибка анализа: '+(e?.message||String(e));}
-  } finally {if(activeAnalysis===g){activeAnalysis=0;scheduleReview();}}
+setInterval(()=>{if(activeAnalysis||branchBusy)paintProgress();},100);
+const positionCache=new Map();
+let branchJob=0, branchBusy=false;
+function invalidateBranch(){branchJob++;tacticEngine.cancel();}
+function legalCandidateLines(fen,lines){
+  const legal=new Set(new Chess(fen).moves({verbose:true}).map(uci));const seen=new Set();
+  return lines.filter(x=>legal.has(x.pv[0])&&!seen.has(x.pv[0])&&seen.add(x.pv[0]));
 }
+function publishStats(stats,top){
+  if(top)latestTop=top;
+  latestStats={depth:stats?.depth||top?.depth||0,nps:stats?.nps||top?.nps||0};
+  $('engine-stats').hidden=!$('show-nps').checked;
+  $('engine-stats').textContent='Depth '+latestStats.depth+' · '+(latestStats.nps?Math.round(latestStats.nps).toLocaleString('ru-RU')+' NPS':'NPS —');
+  if(top&&$('show-eval').checked){
+    const cp=top.cp*(game.turn()==='w'?1:-1);
+    $('fill').style.width=100/(1+Math.exp(-cp/350))+'%';
+    $('status').textContent=(top.mate!==null?'Mate '+top.mate:(cp/100).toFixed(2))+' · depth '+top.depth+(activeAnalysis?' · анализ…':'');
+  }else $('status').textContent=activeAnalysis?'Анализ · depth '+latestStats.depth:'Готово';
+}
+function provisionalGrade(fen,lines,line){
+  if(!gradesEnabled())return null;
+  // For non-top lines, compare scores only at a common reported depth.
+  if(line!==lines[0]&&line.depth!==lines[0].depth)return null;
+  if(line.depth<5)return line===lines[0]?'Best':null;
+  return classifyLine(fen,lines,line);
+}
+function setGrade(fen,u,grade){if(grade){tacticGrades.set(fen+'|'+u,grade);if(fen===tacticFen)arrowColors[u]=gradeColor(grade);}}
+function publishLines(fen,lines,maiaReady,source,gradingLines=lines){
+  if(!lines.length&&!maiaReady)return;
+  const byMove=new Map(lines.map(x=>[x.pv[0],x]));
+  tacticFen=fen;
+  if(gradesEnabled())for(const line of gradingLines){const grade=provisionalGrade(fen,gradingLines,line);setGrade(fen,line.pv[0],grade);}
+  const count=+$(game.turn()==='w'?'wa':'ba').value;
+  const previous=new Map(candidates.map(x=>[x.u,x]));
+  const pool=maiaReady?maiaChoices.map(([u,prob])=>({u,prob,pv:byMove.get(u)?.pv||previous.get(u)?.pv||[u]})):lines.slice(0,count).map(x=>({u:x.pv[0],pv:x.pv}));
+  arrows=pool.map(x=>x.u);updateCandidates(fen,pool,source);
+}
+function savePosition(key,lines){
+  if(!$('use-cache').checked)return;positionCache.delete(key);positionCache.set(key,lines.map(x=>({...x,pv:[...x.pv]})));
+  if(positionCache.size>64)positionCache.delete(positionCache.keys().next().value);
+}
+async function classifyBranch(refreshReplies=true){
+  if(activeAnalysis||!$('tactical-view').checked||editing||ownPreview||$('report-button').disabled)return;
+  const job=++branchJob,g=generation,fen=tacticFen,root=selectedRoot;
+  tacticEngine.cancel();branchBusy=false;
+  const valid=()=>job===branchJob&&g===generation&&root===selectedRoot&&fen===tacticFen&&!editing&&$('tactical-view').checked;
+  let steps=getSteps();if(!steps.length)return;
+  branchBusy=true;
+  try{
+    const first=steps[0], after=new Chess(first.after);
+    if(refreshReplies&&+ $('pv-length').value>1&&!after.isGameOver()){
+      if(replyRoot!==root){replyRoot=root;replies=[];chosenReply='';replyManual=false;}
+      const original=candidates.find(x=>x.u===root)?.pv?.slice(1)||[];
+      if(original.length&&!replies.length){replies=[{pv:original}];chosenReply=original[0];renderTacticPanel();}
+      const updateReplies=lines=>{
+        if(!valid())return;lines=legalCandidateLines(first.after,lines);if(!lines.length)return;
+        replies=lines.map(x=>x.pv[0]===original[0]&&original.length>x.pv.length?{...x,pv:original}:x);
+        if(original.length&&!replies.some(x=>x.pv[0]===original[0]))replies.unshift({pv:original});
+        replyRoot=root;
+        if(!chosenReply||!replies.some(x=>x.pv[0]===chosenReply))chosenReply=replies[0].pv[0];
+        if(gradesEnabled())for(const line of lines)setGrade(first.after,line.pv[0],provisionalGrade(first.after,lines,line));
+        renderTacticPanel();drawArrows();
+      };
+      startProgress('class-progress',550);
+      const lines=await tacticEngine.search(first.after,Math.min(2,after.moves().length),550,Math.min(numberSetting('depth'),16),'',25000,{onUpdate:liveEnabled()?updateReplies:undefined});
+      if(!valid())return;updateReplies(lines);finishProgress('class-progress','ответы');
+    }
+    if(!gradesEnabled()||!valid())return;
+    steps=getSteps();if(steps.length<2)return;
+    startProgress('class-progress',0,steps.length-1);
+    for(const step of steps.slice(1)){
+      if(!valid())return;
+      const existing=cached(step.before,numberSetting('depth'),step.u);
+      if(existing?.depth>=8)setGrade(step.before,step.u,existing.category);
+      else if(!tacticGrades.has(gradeKey(step))){
+        const d=Math.min(numberSetting('depth'),16);
+        const legal=new Chess(step.before).moves().length;
+        const lines=await tacticEngine.search(step.before,Math.min(2,legal),550,d);
+        if(!valid())return;
+        if(!lines.length)continue;
+        let played=lines.find(x=>x.pv[0]===step.u);
+        if(!played){played=(await tacticEngine.search(step.before,1,400,d,step.u))[0];if(!valid())return;}
+        if(played){
+          const v=scored(step.before,step.u,lines,played,d);setGrade(step.before,step.u,v.category);
+        }
+      }
+      if(progressRows['class-progress'])progressRows['class-progress'].count++;
+      renderTacticPanel();drawArrows();paintProgress();
+    }
+    if(valid())finishProgress('class-progress');
+  }catch(e){if(valid()){console.warn('Branch analysis:',e.message);finishProgress('class-progress','не все ходы оценены');}}
+  finally{if(job===branchJob){branchBusy=false;scheduleReview();}}
+}
+async function analyse(){
+  if($('report-button').disabled)return;
+  clearTimeout(autoTimer);autoTimerPending=false;
+  analysis.cancel();invalidateBranch();branchBusy=false;
+  if(reviewBusy){reviewGen++;reviewer.cancel();}
+  const g=++generation;
+  clearProgress();clearTactics();
+  if(editing||game.isGameOver()){activeAnalysis=0;arrows=[];arrowColors={};drawArrows();return;}
+  activeAnalysis=g;configureEngines();
+  arrows=[];arrowColors={};maiaChoices=[];$('maia-play').hidden=true;$('maia-info').textContent='';drawArrows();
+  const fen=game.fen(),style=$('style').value,count=+$(game.turn()==='w'?'wa':'ba').value,depth=numberSetting('depth'),ms=budget();
+  const legal=game.moves({verbose:true}),multipv=Math.min(legal.length,style==='Human'||style==='Engine'?Math.max(gradesEnabled()?2:1,count):Math.min(10,legal.length));
+  const key=[fen,depth,ms,multipv].join('|');
+  let baseline=[],maiaReady=false,mainDone=false;
+  const valid=()=>g===generation&&game.fen()===fen&&!editing;
+  let maiaTask=Promise.resolve();
+  $('status').textContent='Анализ…';
+  if(style==='Human'&&($('play-mode').value!=='opponent'||game.turn()!==mySide())){
+    startProgress('maia-progress');$('maia-info').textContent='Maia 3 анализирует…';
+    maiaTask=predictMaia(fen,+$('elo').value,trail.slice(-8).map(m=>m.before),valid).then(result=>{
+      if(!valid())return;
+      const set=new Set(legal.map(uci));
+      maiaChoices=[...result.moves].filter(([u])=>set.has(u)).sort((a,b)=>b[1]-a[1]).slice(0,count);maiaFen=fen;maiaReady=maiaChoices.length>0;
+      $('maia-info').textContent=maiaChoices.map(([u,p])=>u+' '+(100*p).toFixed(1)+'%').join(' · ');
+      $('maia-play').hidden=$('play-mode').value!=='opponent'||!maiaReady;
+      finishProgress('maia-progress');
+      if(liveEnabled()||mainDone)publishLines(fen,baseline,maiaReady,'Maia · вероятные ходы');
+    }).catch(e=>{if(valid()){finishProgress('maia-progress','ошибка');$('maia-info').textContent='Maia недоступна: '+e.message;}});
+  }else if(style==='Human')$('maia-info').textContent='Ваш ход; Stockfish анализирует позицию.';
+  try{
+    let r=$('use-cache').checked?positionCache.get(key):null;
+    if(r?.length&&liveEnabled()){baseline=legalCandidateLines(fen,r);publishLines(fen,baseline,maiaReady,'Кеш · предварительно');publishStats(baseline[0],baseline[0]);}
+    startProgress('sf-progress',ms);
+    const update=(lines,stats)=>{
+      if(!valid()||!liveEnabled())return;
+      baseline=legalCandidateLines(fen,lines);if(!baseline.length)return;
+      publishLines(fen,baseline,maiaReady,maiaReady?'Maia · оценка уточняется':style==='Human'?'Stockfish · предварительно':'Stockfish · поиск');
+      publishStats(stats,baseline[0]);
+    };
+    const complete=r?.length>=multipv&&r.every(x=>x.depth>=depth);
+    if(!complete)r=await analysis.search(fen,multipv,ms,depth,'',25000,{onUpdate:update,hash:hashSize()});
+    if(!valid())return;
+    r=legalCandidateLines(fen,r);if(!r.length)throw Error('Нет вариантов Stockfish');
+    baseline=r;mainDone=true;savePosition(key,r);finishProgress('sf-progress',(complete?'кеш · ':'')+'depth '+r[0].depth);
+    if(gradesEnabled())for(const line of baseline){const v=scored(fen,line.pv[0],baseline,line,depth);setGrade(fen,line.pv[0],v.category);}
+    // Keep the original alternative styles only for final ranking.
+    if(style!=='Engine'&&style!=='Human'&&r[0].mate===null){
+      const top=r[0],near=r.filter(x=>x.mate===null&&top.cp-x.cp<=18);
+      near.sort((a,b)=>humanScore(new Chess(fen),b.pv[0],style)+b.cp-humanScore(new Chess(fen),a.pv[0],style)-a.cp);
+      r=[...near,...r.filter(x=>!near.includes(x))];
+    }
+    publishLines(fen,r,maiaReady,maiaReady?'Maia · варианты':style==='Human'?'Stockfish · варианты':'Stockfish · варианты',baseline);
+    publishStats(baseline[0],baseline[0]);
+    await maiaTask;
+    if(!valid())return;
+    if(maiaReady&&(gradesEnabled()||$('tactical-view').checked)){
+      const missing=maiaChoices.filter(([u])=>!baseline.some(x=>x.pv[0]===u));
+      if(missing.length){
+        startProgress('class-progress',0,missing.length);
+        const check=async([u],engine)=>{
+          const cachedValue=cached(fen,depth,u);if(cachedValue)setGrade(fen,u,cachedValue.category);
+          const onUpdate=(lines)=>{
+            if(!valid()||!liveEnabled()||!lines[0])return;
+            const c=candidates.find(x=>x.u===u);if(c)c.pv=lines[0].pv;
+            renderTacticPanel();drawArrows();
+          };
+          const p=(await engine.search(fen,1,Math.min(1000,ms),depth,u,25000,{onUpdate,hash:hashSize()}))[0];
+          if(!valid())return;
+          if(p){if(gradesEnabled()){const v=scored(fen,u,baseline,p,depth);setGrade(fen,u,v.category);}const c=candidates.find(x=>x.u===u);if(c)c.pv=p.pv;}
+          if(progressRows['class-progress'])progressRows['class-progress'].count++;
+          renderTacticPanel();drawArrows();paintProgress();
+        };
+        if($('parallel-checks').checked&&(navigator.hardwareConcurrency||1)>=4){for(let i=0;i<missing.length;i+=2)await Promise.all(missing.slice(i,i+2).map((x,j)=>check(x,j?tacticEngine:analysis)));}
+        else for(const x of missing)await check(x,analysis);
+        if(valid())finishProgress('class-progress');
+      }
+    }
+    if(!valid())return;
+    startProgress('arrow-progress');renderTacticPanel();drawArrows();finishProgress('arrow-progress');
+  }catch(e){if(valid()){failProgress();$('status').textContent='Ошибка анализа: '+e.message;}}
+  finally{if(activeAnalysis===g){activeAnalysis=0;if(baseline.length&&valid())publishStats(baseline[0],baseline[0]);if(valid())classifyBranch();scheduleReview();}}
+}
+
 function offered(b, u) {
   let c = b.turn(),
     p = b.get(u.slice(0, 2));
@@ -597,20 +836,20 @@ function classify(best, played, sac) {
 let reviewBusy=false, reviewTimer, reviewFailed=new Set();
 function scheduleReview(){
   clearTimeout(reviewTimer);
-  reviewTimer=setTimeout(drainReview,180);
+  if(gradesEnabled())reviewTimer=setTimeout(drainReview,180);
 }
 async function drainReview(){
-  if(reviewBusy||editing||$('report-button').disabled) return;
+  if(!gradesEnabled()||reviewBusy||branchBusy||editing||$('report-button').disabled) return;
   const i=trail.findLastIndex((m,i)=>!records.some(r=>r.ply===i+1&&r.fen===m.after&&Number.isFinite(r.quality))&&!reviewFailed.has(m.before+uci(m)));
   if(i<0)return;
   const m=trail[i], fen=m.before, u=uci(m), g=reviewGen;
-  if((activeAnalysis||autoTimerPending)&&!moveCache.has(cacheKey(fen,numberSetting('depth'),u))){scheduleReview();return;}
+  if((activeAnalysis||autoTimerPending)&&!cached(fen,numberSetting('depth'),u)){scheduleReview();return;}
   reviewBusy=true;
   $('review').textContent='Проверка хода '+(i+1)+' / '+trail.length+'…';
   try{
     const b=new Chess(fen), depth=numberSetting('depth');
-    let v=moveCache.get(cacheKey(fen,depth,u));
-    if(!v){const r=await reviewer.search(fen,Math.min(3,b.moves().length),1200,depth);if(!r.length)throw Error('Нет оценки');for(const p of r)scored(fen,p.pv[0],r,p,depth);v=moveCache.get(cacheKey(fen,depth,u));if(!v){const p=(await reviewer.search(fen,1,1200,depth,u))[0];if(!p)throw Error('Нет оценки хода');v=scored(fen,u,r,p,depth);}}
+    let v=cached(fen,depth,u);
+    if(!v){const r=await reviewer.search(fen,Math.min(3,b.moves().length),1200,depth);if(!r.length)throw Error('Нет оценки');for(const p of r)scored(fen,p.pv[0],r,p,depth);v=cached(fen,depth,u);if(!v){const line=r.find(x=>x.pv[0]===u);if(line)v=scored(fen,u,r,line,depth);}if(!v){const p=(await reviewer.search(fen,1,1200,depth,u))[0];if(!p)throw Error('Нет оценки хода');v=scored(fen,u,r,p,depth);}}
     if(g!==reviewGen||trail[i]!==m)return;
     records=records.filter(r=>r.ply!==i+1);
     records.push({color:m.color,...v,fen:m.after,ply:i+1});
@@ -622,7 +861,7 @@ async function drainReview(){
 $('report-button').onclick = async () => {
   const history = game.history({verbose:true}), moves = $('report-scope').value==='last' ? history.slice(-1) : history, g=++reportGen, out=$('game-report');
   if(editing || !moves.length) { out.textContent='Сначала сыграй хотя бы один ход.'; return; }
-  $('report-button').disabled=true;activeAnalysis=0;clearProgress(); reviewer.cancel(); reviewGen++; analysis.cancel(); generation++;
+  $('report-button').disabled=true;activeAnalysis=0;clearProgress(); reviewer.cancel(); reviewGen++; analysis.cancel(); invalidateBranch();branchBusy=false; generation++;
   const totals={w:[],b:[]}, updated=[], evaluation=[];
   try {
     for(let i=0;i<moves.length;i++) {
@@ -630,12 +869,13 @@ $('report-button').onclick = async () => {
       const m=moves[i], b=new Chess(m.before), u=uci(m);
       out.textContent=`Анализ ${i+1} / ${moves.length}…`;
       const depth=numberSetting('depth');
-      let v=moveCache.get(cacheKey(m.before,depth,u));
+      let v=cached(m.before,depth,u);
       if(!v){
         const lines=await reportEngine.search(m.before,Math.min(3,b.moves().length),1200,depth);
         if(g!==reportGen)return;if(!lines.length)throw Error('Нет оценки');
         for(const line of lines)scored(m.before,line.pv[0],lines,line,depth);
-        v=moveCache.get(cacheKey(m.before,depth,u));
+        v=cached(m.before,depth,u);
+        if(!v){const p=lines.find(x=>x.pv[0]===u);if(p)v=scored(m.before,u,lines,p,depth);}
         if(!v){const played=(await reportEngine.search(m.before,1,1200,depth,u))[0];if(g!==reportGen)return;if(!played)throw Error('Нет оценки хода');v=scored(m.before,u,lines,played,depth);}
       }
       totals[m.color].push({loss:v.loss,cp:v.rawCp,top:v.top,near:v.loss<=.05});
@@ -669,7 +909,7 @@ $('flip').onclick = () => {
   activeAnimations.forEach((animation) => animation.cancel());
   flipped = !flipped;
   render();
-  if($('style').value==='Human') analyse();
+  renderTacticPanel();drawArrows();
 };
 $('reset').onclick = () => {
   reviewGen++; reviewer.cancel(); reviewFailed.clear();
@@ -690,7 +930,7 @@ $('auto').onchange = () => {
   else {
     clearTimeout(autoTimer);autoTimerPending=false;activeAnalysis=0;clearProgress();
     generation++;
-    analysis.cancel();
+    analysis.cancel();invalidateBranch();branchBusy=false;
     $('status').textContent = 'Автоанализ выключен';
   }
 };
@@ -723,7 +963,7 @@ $('edit').onclick = () => {
   $('editor').hidden = !editing;
   $('edit').setAttribute('aria-expanded', String(editing));
   if (editing) {
-    analysis.cancel();
+    analysis.cancel();invalidateBranch();branchBusy=false;clearTactics();
     reviewer.cancel();
     generation++;activeAnalysis=0;clearProgress();
     reviewGen++;
@@ -772,6 +1012,22 @@ $('load').onclick = () => {
     $('editor-error').textContent = e.message;
   }
 };
+$('branch-select').onchange=()=>{selectedRoot=$('branch-select').value;chosenByUser=true;clearReplies();renderTacticPanel();drawArrows();classifyBranch();};
+$('reply-select').onchange=()=>{chosenReply=$('reply-select').value;replyManual=true;renderTacticPanel();drawArrows();classifyBranch(false);};
+$('view-own').onclick=()=>{showOpponent=false;renderTacticPanel();drawArrows();};
+$('view-opponent').onclick=()=>{showOpponent=true;renderTacticPanel();drawArrows();};
+$('maia-threads').disabled=globalThis.crossOriginIsolated!==true;
+$('thread-info').textContent='Stockfish: 1 поток на движок · Maia: '+maiaThreads()+' поток(а)'+(globalThis.crossOriginIsolated===true?'':' · браузер без изоляции');
+for(const id of settingsIds)$(id).onchange=()=>{
+  savePreferences();configureEngines();
+  $('thread-info').textContent='Stockfish: 1 поток на движок · Maia: '+maiaThreads()+' поток(а)'+(globalThis.crossOriginIsolated===true?'':' · браузер без изоляции');
+  if(id==='show-eval'||id==='show-nps'){applyVisibility();return;}
+  if(id==='pv-length'||id==='tactical-view'){if(!$('tactical-view').checked)showOpponent=false;renderTacticPanel();drawArrows();if(!activeAnalysis){invalidateBranch();branchBusy=false;classifyBranch();}return;}
+  if(id==='classify-live'&&!gradesEnabled()){reviewGen++;reviewer.cancel();tacticGrades.clear();arrowColors={};renderTacticPanel();drawArrows();}
+  if(id==='use-cache'&&!$('use-cache').checked){positionCache.clear();maiaPredictions.clear();}
+  if($('auto').checked||activeAnalysis)analyse();else{renderTacticPanel();drawArrows();}
+};
+configureEngines();applyVisibility();
 render();
 $('status').textContent = 'Готово';
 queueAuto();scheduleReview();

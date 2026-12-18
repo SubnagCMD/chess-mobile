@@ -11,13 +11,13 @@
     <title>Chess Mobile</title>
     <link rel="icon" href="./logo.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=2.6.0" />
+    <link rel="stylesheet" href="./style.css?v=3.0.0" />
   <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 32px) !important; }#progress-panel{background:#262421;border-radius:8px;padding:7px 10px;margin:6px 0;font-size:11px;line-height:1.25;color:#eee} .progress-line{display:flex;justify-content:space-between;gap:6px;align-items:center;font-variant-numeric:tabular-nums} .progress-track{height:4px;background:#45433f;border-radius:4px;overflow:hidden;margin:3px 0 5px}.progress-track>div{height:100%;background:#4285ed;transition:width .15s}#maia-progress-bar{background:#81b64c}#class-progress-bar{background:#20d5ef}#auto-indicator{color:#81b64c}#cache-count{color:#aaa}#progress-panel [hidden]{display:none!important}</style></head>
   <body>
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>2.18 beta</span>
+      <span>3.0</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
@@ -26,6 +26,18 @@
         </div>
         <label>Режим доски <select id="play-mode"><option value="free">Свободная доска — обе стороны</option><option value="opponent">Игра против Maia</option></select></label><p id="my-side" role="status"></p>
         <div id="board" aria-label="Клетки доски"></div>
+<section id="tactic-panel" class="tactical-panel" aria-label="Продолжение">
+  <div class="tactic-header"><strong>Продолжение</strong><span id="branch-source" class="muted"></span></div>
+  <label for="branch-select">Ветка <select id="branch-select" disabled></select></label>
+  <label id="reply-row" for="reply-select" hidden>Ответ Stockfish <select id="reply-select" disabled></select></label>
+  <div class="tactic-tabs" role="group" aria-label="Чьи стрелки показывать">
+    <button id="view-own" type="button" aria-pressed="true">Мои ходы</button>
+    <button id="view-opponent" type="button" aria-pressed="false">Ответы</button>
+  </div>
+  <div id="tactic-steps"></div>
+  <small>Цифры — порядок полуходов. Пунктир — будущий ход; серый — ещё не оценён.</small>
+</section>
+<p id="engine-stats" class="engine-stats">Depth — · NPS —</p>
         <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. ACPL* ограничен 600 cp; матовые ошибки учитываются условно.</small><section id="progress-panel" aria-label="Ход анализа"><div class="progress-line"><strong>Анализ позиции</strong><span id="auto-indicator">● AUTO</span></div><div id="maia-progress-row" hidden><div class="progress-line"><span>Maia 3</span><span id="maia-progress-time"></span></div><div class="progress-track"><div id="maia-progress-bar"></div></div></div><div id="sf-progress-row" hidden><div class="progress-line"><span>Stockfish 18</span><span id="sf-progress-time"></span></div><div class="progress-track"><div id="sf-progress-bar"></div></div></div><div id="class-progress-row" hidden><div class="progress-line"><span>Классификация</span><span id="class-progress-time"></span></div><div class="progress-track"><div id="class-progress-bar"></div></div></div><div id="arrow-progress-row" hidden><div class="progress-line"><span>Отрисовка стрелок</span><span id="arrow-progress-time"></span></div><div class="progress-track"><div id="arrow-progress-bar"></div></div></div><div id="cache-count">Кеш: —</div></section><div class="board-tools">
           <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
           <button id="reset">Новая игра</button
@@ -93,7 +105,26 @@
               <select id="ba"></select
             ></label>
           </div>
-          <p id="maia-info" role="status"></p><button id="maia-play" hidden>Ход Maia</button><button id="analyse" class="primary full">Анализировать</button>
+          <details id="performance-settings">
+  <summary>Производительность</summary>
+  <div class="performance-options">
+    <label class="toggle"><input type="checkbox" id="live-updates" checked> Обновление стрелок в реальном времени</label>
+    <label class="toggle"><input type="checkbox" id="tactical-view" checked> Тактическая ветка</label>
+    <label class="toggle"><input type="checkbox" id="show-eval" checked> Полоска и оценка преимущества</label>
+    <label class="toggle"><input type="checkbox" id="classify-live" checked> Классификация и фоновые проверки</label>
+    <label class="toggle"><input type="checkbox" id="use-cache" checked> Кеширование расчётов</label>
+    <label class="toggle"><input type="checkbox" id="parallel-checks"> Параллельные проверки (2 движка)</label>
+    <label class="toggle"><input type="checkbox" id="show-nps" checked> Показывать NPS</label>
+    <div class="settings perf-grid">
+      <label>Hash на движок<select id="hash-size"><option value="8">8 МБ</option><option value="16">16 МБ</option><option value="32" selected>32 МБ</option><option value="64">64 МБ</option><option value="128">128 МБ</option></select></label>
+      <label>Лимит анализа<select id="time-limit"><option value="500">0,5 с</option><option value="1000">1 с</option><option value="2000">2 с</option><option value="4000" selected>4 с</option><option value="8000">8 с</option><option value="12000">12 с</option></select></label>
+      <label>Длина ветки<select id="pv-length"><option value="1">1 полуход</option><option value="3">3 полухода</option><option value="5" selected>5 полуходов</option><option value="7">7 полуходов</option></select></label>
+      <label>Maia: потоки<select id="maia-threads"><option value="0" selected>Авто</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
+    </div>
+    <small id="thread-info"></small>
+  </div>
+</details>
+<p id="maia-info" role="status"></p><button id="maia-play" hidden>Ход Maia</button><button id="analyse" class="primary full">Анализировать</button>
           <details><summary>Цвета стрелок · оценка Stockfish</summary><div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px"><span style="color:#20d5ef">● Brilliant</span><span style="color:#4285ed">● Great</span><span style="color:#81b64c">● Best</span><span style="color:#4ade80">● Excellent</span><span style="color:#a3a3a3">● Good</span><span style="color:#eab308">● Inaccuracy</span><span style="color:#f97316">● Mistake</span><span style="color:#e85b35">● Miss</span><span style="color:#ef4444">● Blunder</span></div></details><button id="own-review" class="full">Разобрать последний ход</button><p id="own-review-info" role="status"></p><p id="review" class="feedback" role="status"></p>
           <details open>
             <summary>Статистика ходов</summary>
@@ -113,6 +144,6 @@
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=2.18.0"></script>
+    <script type="module" src="./app.js?v=3.0.0"></script>
   </body>
 </html>

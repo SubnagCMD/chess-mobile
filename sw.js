@@ -1,12 +1,14 @@
-const CACHE = 'chess-mobile-v2.18.0';
+const CACHE = 'chess-mobile-v3.0.0';
 const scope = new URL(self.registration.scope);
 const entry = new URL('index.html', scope).href;
 const shell = [
   './index.html',
-  './app.js?v=2.18.0',
-  './style.css?v=2.6.0',
-  './engine.js?v=2.6.0',
-  './sound.js?v=2.6.0',
+  './app.js?v=3.0.0',
+  './style.css?v=3.0.0',
+  './engine.js?v=3.0.0',
+  './tactics.js?v=3.0.0',
+  './maia-worker.js?v=3.0.0',
+  './sound.js?v=3.0.0',
   './manifest.json',
   './logo.svg',
   './vendor/chess-1.4.0.js',
@@ -19,7 +21,7 @@ const engine = [
   './vendor/stockfish-18/stockfish-18-lite-single.wasm',
 ];
 const assets = new Set(
-  [...shell, ...engine].slice(1).map((path) => new URL(path, scope).href),
+  [...shell, ...engine, './maia/ort.wasm.min.mjs', './maia/ort-wasm-simd-threaded.mjs', './maia/ort-wasm-simd-threaded.wasm', ...['index.web','index','download.web','model.web','model','scheduler','encoding','history','infer-core','moves','utils','variants'].map(name=>'./maia/lib/'+name+'.js')].slice(1).map((path) => new URL(path, scope).href),
 );
 
 self.addEventListener('install', (event) => {

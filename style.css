@@ -369,3 +369,22 @@ dialog::backdrop {
 }
 
 #stats{display:grid;grid-template-columns:minmax(0,1fr) 64px 64px;gap:6px 8px;align-items:center;white-space:normal;font-size:13px}#stats>span:not(:nth-child(3n+1)),#stats>strong:not(:first-child){text-align:center}.move-badge{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;color:white;font:bold 13px system-ui;vertical-align:middle;box-shadow:0 1px 3px #0004}.board-badge{position:absolute;right:0;top:0;z-index:5;width:42%;height:42%;font-size:clamp(9px,2.6vw,17px);pointer-events:none;border:1px solid #fff8}.report-side{white-space:pre-line;padding:12px;margin:8px 0;background:#ffffff08;border-radius:8px;line-height:1.7}#game-report{margin-top:8px;font-size:14px}.piece{inset:2%;width:96%;height:96%}
+
+/* CHM 3.0: progressive branch view */
+.tactical-panel{margin:9px 0 0;border:1px solid var(--border);border-radius:10px;background:#2a2824;padding:10px;display:grid;gap:8px;min-width:0}
+.tactic-header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.9rem}
+.muted,.engine-stats{color:var(--muted);font-size:.77rem;font-variant-numeric:tabular-nums}
+#branch-source{text-align:right;font-size:.72rem}
+.tactical-panel label{display:flex;align-items:center;gap:10px}.tactical-panel select{flex:1;min-height:38px}
+.tactic-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px}.tactic-tabs button{min-height:38px;font-size:.82rem}
+.tactic-tabs button[aria-pressed="true"]{background:#81a85a;color:#131a0d;border-color:#a9cc72}
+#tactic-steps{display:grid;gap:4px;max-height:190px;overflow:auto}
+.tactic-step{display:flex;gap:8px;align-items:center;padding:4px;background:#ffffff05;border-radius:6px}
+.tactic-step.step-muted{opacity:.52}
+.step-number{flex:0 0 24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:.75rem;font-weight:750;text-shadow:0 1px 2px #000}
+.tactic-step strong,.tactic-step small{display:block;font-size:.74rem;overflow-wrap:anywhere}
+.engine-stats{margin-top:7px}
+.performance-options{display:grid;gap:3px;padding-block:5px}
+.performance-options .toggle{min-height:30px;gap:8px}.performance-options input{flex:none}
+.perf-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-block:8px}
+.arrows g{animation:arrow-in 115ms ease-out both}
