@@ -8,6 +8,8 @@ export class Engine {
   queued = null;
   hash = 32;
   activeHash = null;
+  idleSince=0;
+  releaseIdle(maxAge=45000){if(!this.pending&&!this.queued&&this.worker&&performance.now()-this.idleSince>=maxAge){this.worker.terminate();this.worker=null;this.activeHash=null;return true;}return false;}
   constructor(options={}) { this.hash = options.hash || 32; }
   setHash(value) {this.hash = Math.max(8, Math.min(128, Number(value)||32));}
   _settle(r, error, result) {
@@ -77,7 +79,7 @@ export class Engine {
   _finish(r) {
     clearTimeout(r.timer);clearTimeout(r.emitTimer);
     if(!r.cancelled){this._emit(r,true);this._settle(r,null,this._lines(r));}
-    this.pending=null;this._next();
+    this.pending=null;this.idleSince=performance.now();this._next();
   }
   message(line) {
     const r=this.pending;if(!r)return;

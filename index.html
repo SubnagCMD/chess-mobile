@@ -11,13 +11,13 @@
     <title>Chess Mobile</title>
     <link rel="icon" href="./logo.svg" type="image/svg+xml" />
     <link rel="manifest" href="./manifest.json" />
-    <link rel="stylesheet" href="./style.css?v=3.0.0" />
-  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 32px) !important; }#progress-panel{background:#262421;border-radius:8px;padding:7px 10px;margin:6px 0;font-size:11px;line-height:1.25;color:#eee} .progress-line{display:flex;justify-content:space-between;gap:6px;align-items:center;font-variant-numeric:tabular-nums} .progress-track{height:4px;background:#45433f;border-radius:4px;overflow:hidden;margin:3px 0 5px}.progress-track>div{height:100%;background:#4285ed;transition:width .15s}#maia-progress-bar{background:#81b64c}#class-progress-bar{background:#20d5ef}#auto-indicator{color:#81b64c}#cache-count{color:#aaa}#progress-panel [hidden]{display:none!important}.tactic-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.tactic-tabs button{padding:6px 4px;white-space:normal}.board-tools{grid-template-columns:repeat(5,minmax(0,1fr));margin-top:8px}.board-tools button{white-space:normal;line-height:1.2;padding:7px 3px;min-height:38px}@media(max-width:420px){.board-tools{grid-template-columns:repeat(3,minmax(0,1fr))}.board-tools button{font-size:.76rem}}#wake-status:empty{display:none}</style></head>
+    <link rel="stylesheet" href="./style.css?v=3.4.0" />
+  <style>body { padding-top: calc(env(safe-area-inset-top, 0px) + 32px) !important; }#progress-panel{background:#262421;border-radius:8px;padding:7px 10px;margin:6px 0;font-size:11px;line-height:1.25;color:#eee} .progress-line{display:flex;justify-content:space-between;gap:6px;align-items:center;font-variant-numeric:tabular-nums} .progress-track{height:4px;background:#45433f;border-radius:4px;overflow:hidden;margin:3px 0 5px}.progress-track>div{height:100%;background:#4285ed;transition:width .15s}#maia-progress-bar{background:#81b64c}#class-progress-bar{background:#20d5ef}#auto-indicator{color:#81b64c}#cache-count{color:#aaa}#progress-panel [hidden]{display:none!important}.tactic-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}.tactic-tabs button{padding:6px 4px;white-space:normal}.board-tools{grid-template-columns:repeat(5,minmax(0,1fr));margin-top:8px}.board-tools button{white-space:normal;line-height:1.2;padding:7px 3px;min-height:38px}@media(max-width:420px){.board-tools{grid-template-columns:repeat(3,minmax(0,1fr))}.board-tools button{font-size:.76rem}}#wake-status:empty{display:none}#promotion-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}#promotion-choices button{display:grid;justify-items:center;gap:3px;min-width:0;padding:5px}#promotion-choices small{font-size:10px;white-space:nowrap}#promotion-choices button.promotion-best{border:2px solid #81b64c;background:#35462c}#promotion-choices img{width:min(12vw,48px)}#promotion{max-width:min(95vw,400px)}#trickster-intensity{width:100%;accent-color:var(--green)}</style><style>.setting-help-row{display:flex;align-items:flex-start;gap:6px;min-width:0;flex-wrap:wrap}.setting-help-row>label{flex:1;min-width:0}.setting-help-row>label select,.setting-help-row>label input:not([type=checkbox]):not([type=range]){max-width:100%}.help-setting{margin:2px 0;position:relative;font-size:12px}.help-setting summary{list-style:none;cursor:pointer;min-width:24px;min-height:24px;display:grid;place-items:center;border:1px solid #888;border-radius:50%;color:#ddd}.help-setting[open]{flex:0 0 100%;}.help-setting[open] summary{width:24px}.help-setting small{display:block;margin:3px 0 8px;line-height:1.35}.help-setting summary::-webkit-details-marker{display:none}</style></head>
   <body>
     <header class="brand">
       <img src="./logo.svg" alt="" width="42" height="42" />
       <h1>Chess Mobile</h1>
-      <span>3.1</span>
+      <span>3.4</span>
     </header>
     <main>
       <section class="workspace" aria-label="Шахматная доска">
@@ -26,6 +26,7 @@
         </div>
         <label>Режим доски <select id="play-mode"><option value="free">Свободная доска — обе стороны</option><option value="opponent">Игра против Maia</option></select></label><p id="my-side" role="status"></p>
         <div id="board" aria-label="Клетки доски"></div>
+        <div id="game-result" class="game-result" role="status" aria-live="polite" hidden></div>
         <div class="board-tools">
           <button id="undo">↶ Назад</button><button id="flip">↕ Поворот</button>
           <button id="reset">Новая игра</button
@@ -59,7 +60,7 @@
 
 <section id="progress-panel" aria-label="Ход анализа"><div class="progress-line"><strong>Анализ позиции</strong><span id="auto-indicator">● AUTO</span></div><div id="maia-progress-row" hidden><div class="progress-line"><span>Maia 3</span><span id="maia-progress-time"></span></div><div class="progress-track"><div id="maia-progress-bar"></div></div></div><div id="sf-progress-row" hidden><div class="progress-line"><span>Stockfish 18</span><span id="sf-progress-time"></span></div><div class="progress-track"><div id="sf-progress-bar"></div></div></div><div id="class-progress-row" hidden><div class="progress-line"><span>Классификация</span><span id="class-progress-time"></span></div><div class="progress-track"><div id="class-progress-bar"></div></div></div><div id="arrow-progress-row" hidden><div class="progress-line"><span>Отрисовка стрелок</span><span id="arrow-progress-time"></span></div><div class="progress-track"><div id="arrow-progress-bar"></div></div></div><div id="cache-count">Кеш: —</div></section>
 <p id="engine-stats" class="engine-stats">Depth — · NPS —</p>
-        <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. ACPL* ограничен 600 cp; матовые ошибки учитываются условно.</small>
+        <p style="margin:8px 0 0">Live Elo: <strong id="live-elo">—</strong></p><p id="live-accuracy" role="status"></p><small>Учебная оценка, не официальный рейтинг. Вынужденные ходы исключены из точности. ACPL* ограничен 600 cp.</small>
 <section id="tactic-panel" class="tactical-panel" aria-label="Продолжение">
   <div class="tactic-header"><strong>Продолжение</strong><span id="branch-source" class="muted"></span></div>
   <label for="branch-select">Ветка <select id="branch-select" disabled></select></label>
@@ -69,89 +70,73 @@
     <button id="view-own" type="button" aria-pressed="false">Мои ходы</button>
     <button id="view-opponent" type="button" aria-pressed="false">Ответы</button>
   </div>
-  <div id="tactic-steps"></div>
-  <small>Цифры — порядок полуходов. Контур номера: светлый — ваш ход, тёмный — ответ. Пунктир — будущий ход; серый — ещё не оценён.</small>
+  <p id="threat-hint" class="feedback"></p><div id="tactic-steps"></div>
+  <small>Оценки уточняются по мере расчёта. Цифры — порядок полуходов. Контур номера: светлый — ваш ход, тёмный — ответ. Пунктир — будущий ход; серый — ещё не оценён.</small>
 </section>
 
       </section>
       <aside class="sidebar" aria-label="Инструменты анализа">
         <section class="panel">
-          <div class="panel-heading">
-            <h2>Анализ позиции</h2>
-            <label class="toggle"
-              ><input id="auto" type="checkbox" checked /> Авто</label
-            >
-          </div>
-          <p id="status" class="feedback" role="status">Загрузка…</p>
-          <div id="eval" aria-hidden="true"><div id="fill"></div></div>
-          <div class="settings">
-            <label
-              >Движок / стиль
-              <select id="style">
-                <option value="Engine">Engine — Stockfish</option>
-                <option value="Human">Human Mode</option>
-                <option>Aggressive</option>
-                <option>Positional</option>
-              </select></label
-            >
-            <label
-              >Elo
-              <select id="elo"></select
-            ></label>
-            <label>Качество<select id="quality-preset"><option value="12">Быстро</option><option value="18" selected>Баланс</option><option value="22">Точно</option></select></label><label
-              >Глубина
-              <input id="depth" type="number" min="8" max="30" value="18"
-            /></label>
-            <label
-              >Стрелки белых
-              <select id="wa"></select
-            ></label>
-            <label
-              >Стрелки чёрных
-              <select id="ba"></select
-            ></label>
-          </div>
+          <div class="panel-heading"><h2>Анализ позиции</h2><label class="toggle"><input id="auto" type="checkbox" checked> Авто</label></div>
+<p id="status" class="feedback" role="status">Загрузка…</p><div id="eval" aria-hidden="true"><div id="fill"></div></div>
+<div class="settings"><div class="setting-help-row"><label>Движок / стиль<select id="style"><option value="Human" selected>Maia — Trickster</option><option value="Engine">Stockfish — анализ</option></select></label><details class="help-setting"><summary aria-label="Подсказка: Движок / стиль">?</summary><small>Maia предсказывает человеческие ходы; Stockfish проверяет варианты.</small></details></div><div class="setting-help-row"><label>Elo<select id="elo"></select></label><details class="help-setting"><summary aria-label="Подсказка: Elo">?</summary><small>Уровень модели Maia, не гарантия фактической силы.</small></details></div><div class="setting-help-row"><label>Качество<select id="quality-preset"><option value="12">Быстро</option><option value="18" selected>Баланс</option><option value="22">Точно</option></select></label><details class="help-setting"><summary aria-label="Подсказка: Качество">?</summary><small>Целевая глубина; лимит времени может завершить поиск раньше.</small></details></div><div class="setting-help-row"><label>Глубина<input id="depth" type="number" min="8" max="30" value="18"></label><details class="help-setting"><summary aria-label="Подсказка: Глубина">?</summary><small>Глубина поиска, чем больше — тем дольше расчёт.</small></details></div><div class="setting-help-row"><label>Стрелки белых<select id="wa"></select></label><details class="help-setting"><summary aria-label="Подсказка: Стрелки белых">?</summary><small>Количество начальных вариантов белых.</small></details></div><div class="setting-help-row"><label>Стрелки чёрных<select id="ba"></select></label><details class="help-setting"><summary aria-label="Подсказка: Стрелки чёрных">?</summary><small>Количество начальных вариантов чёрных.</small></details></div></div>
+<section id="personality-panel" class="panel" style="padding:10px;margin:8px 0"><strong>Характер Maia · Trickster</strong><div class="setting-help-row"><label>Интенсивность <output id="trickster-level">70%</output><input id="trickster-intensity" type="range" min="0" max="100" step="5" value="70"></label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>При большей интенсивности бот предпочитает необычные проверенные тактические варианты.</small></details></div><small id="trickster-description">Тактические провокации и необычные продолжения.</small></section>
+          <details class="board-appearance">
+            <summary>Внешний вид и звук</summary>
+            <div class="settings">
+              <label>Цвет доски<select id="board-theme"><option value="meridian" selected>Хвойный</option><option value="slate">Сланец</option><option value="walnut">Орех</option><option value="classic">Прежний зелёный</option></select></label>
+              <label>Громкость <output id="sound-level">65%</output><input type="range" id="sound-volume" min="0" max="100" step="5" value="65"></label>
+              <label class="toggle"><input type="checkbox" id="move-animation" checked> Анимации</label>
+              <label class="toggle"><input type="checkbox" id="sound-enabled" checked> Звуки игры</label>
+            </div>
+            <small>Отключение анимаций и звуков не влияет на расчёт. Системная настройка уменьшения движения учитывается.</small>
+          </details>
           <details id="performance-settings">
   <summary>Производительность</summary>
   <div class="performance-options">
-    <label class="toggle"><input type="checkbox" id="keep-screen" checked> Не гасить экран во время работы</label>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="promotion-advice" checked> Оценивать превращения пешек</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Оценивает четыре варианта превращения пешки; решение можно принять до окончания проверки.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="keep-screen" checked> Не гасить экран во время работы</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Запрашивает блокировку выключения экрана; система может её отменить.</small></details></div>
     <small id="wake-status" role="status"></small>
-    <label class="toggle"><input type="checkbox" id="live-updates" checked> Обновление стрелок в реальном времени</label>
-    <label class="toggle"><input type="checkbox" id="tactical-view" checked> Тактическая ветка</label>
-    <label class="toggle"><input type="checkbox" id="show-eval" checked> Полоска и оценка преимущества</label>
-    <label class="toggle"><input type="checkbox" id="classify-live" checked> Классификация и фоновые проверки</label>
-    <label class="toggle"><input type="checkbox" id="use-cache" checked> Кеширование расчётов</label>
-    <label class="toggle"><input type="checkbox" id="parallel-checks"> Параллельные проверки (2 движка)</label>
-    <label class="toggle"><input type="checkbox" id="show-nps" checked> Показывать NPS</label>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="live-updates" checked> Обновление стрелок в реальном времени</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Показывает неполные результаты сразу, по мере поиска.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="tactical-view" checked> Тактическая ветка</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Показывает последовательность ответов и их смысл.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="show-eval" checked> Полоска и оценка преимущества</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Скрывает полоску и отображение преимущества; вычисление позиции для стрелок остаётся.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="classify-live" checked> Классификация ходов</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Включает категории ходов, отключение сокращает работу движка.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="background-review" checked> Проверять последний сыгранный ход <span title="Только последний ход, без очереди старых позиций.">ⓘ</span></label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Проверяет только последний сыгранный ход, когда нет активного анализа.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="deep-grades" checked> Углублённая проверка особых ходов <span title="Дополнительный анализ жертв и сложных ответов.">ⓘ</span></label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Перепроверяет перспективные особые ходы, но не гарантирует доказательство.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="quiet-mode"> Лёгкий режим <span title="Ограничивает время и отключает фоновые проверки, не стирая настройки.">ⓘ</span></label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Ограничивает основной поиск и приостанавливает фоновые проверки.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="adaptive-mode" checked> Адаптация при замедлении</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>При устойчивом замедлении интерфейса временно сокращает фоновую работу.</small></details></div><small id="adaptive-status" role="status"></small>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="use-cache" checked> Кеширование расчётов</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Повторно использует известные позиции, размер кеша ограничен.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="parallel-checks"> Параллельные проверки (2 движка)</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Два отдельных поисковых процесса могут ускорить проверку, но расходуют больше памяти.</small></details></div>
+    <div class="setting-help-row"><label class="toggle"><input type="checkbox" id="show-nps" checked> Показывать NPS</label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Показывает число исследованных узлов в секунду.</small></details></div>
     <div class="settings perf-grid">
-      <label>Hash на движок<select id="hash-size"><option value="8">8 МБ</option><option value="16">16 МБ</option><option value="32" selected>32 МБ</option><option value="64">64 МБ</option><option value="128">128 МБ</option></select></label>
-      <label>Лимит анализа<select id="time-limit"><option value="500">0,5 с</option><option value="1000">1 с</option><option value="2000">2 с</option><option value="4000" selected>4 с</option><option value="8000">8 с</option><option value="12000">12 с</option></select></label>
-      <label>Длина ветки<select id="pv-length"><option value="1">1 полуход</option><option value="3">3 полухода</option><option value="5" selected>5 полуходов</option><option value="7">7 полуходов</option></select></label>
-      <label>Maia: потоки<select id="maia-threads"><option value="0" selected>Авто</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label>
+      <div class="setting-help-row"><label>Hash на движок<select id="hash-size"><option value="8">8 МБ</option><option value="16">16 МБ</option><option value="32" selected>32 МБ</option><option value="64">64 МБ</option><option value="128">128 МБ</option></select></label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Память таблицы Stockfish на один движок. Большие значения увеличивают использование RAM.</small></details></div>
+      <div class="setting-help-row"><label>Лимит анализа<select id="time-limit"><option value="500">0,5 с</option><option value="1000">1 с</option><option value="2000">2 с</option><option value="4000" selected>4 с</option><option value="8000">8 с</option><option value="12000">12 с</option></select></label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Бюджет основного поискового запроса; проверка веток имеет собственные ограниченные запросы.</small></details></div>
+      <div class="setting-help-row"><label>Длина ветки<select id="pv-length"><option value="1">1 полуход</option><option value="3">3 полухода</option><option value="5" selected>5 полуходов</option><option value="7">7 полуходов</option></select></label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Количество полуходов, отображаемых в продолжении.</small></details></div>
+      <div class="setting-help-row"><label>Maia: потоки<select id="maia-threads"><option value="0" selected>Авто</option><option value="1">1</option><option value="2">2</option><option value="4">4</option></select></label><details class="help-setting"><summary aria-label="Подсказка">?</summary><small>Число потоков ONNX; при отсутствии изоляции браузера используется один.</small></details></div>
     </div>
     <small id="thread-info"></small>
   </div>
 </details>
-<p id="maia-info" role="status"></p><button id="maia-play" hidden>Ход Maia</button><button id="analyse" class="primary full">Анализировать</button>
-          <details><summary>Цвета стрелок · оценка Stockfish</summary><div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px"><span style="color:#20d5ef">● Brilliant</span><span style="color:#4285ed">● Great</span><span style="color:#81b64c">● Best</span><span style="color:#4ade80">● Excellent</span><span style="color:#a3a3a3">● Good</span><span style="color:#eab308">● Inaccuracy</span><span style="color:#f97316">● Mistake</span><span style="color:#e85b35">● Miss</span><span style="color:#ef4444">● Blunder</span></div></details><button id="own-review" class="full">Разобрать последний ход</button><p id="own-review-info" role="status"></p><p id="review" class="feedback" role="status"></p>
+<p id="maia-info" role="status"></p><button id="maia-play" hidden>Ход Maia</button><button id="analyse" class="primary full">Анализировать</button><button id="practice" class="full" type="button">Скрыть подсказки · тренировка</button>
+          <details><summary>Цвета стрелок · учебные оценки</summary><div style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px"><span style="color:#20d5ef">● Brilliant</span><span style="color:#4285ed">● Great</span><span style="color:#9333ea">● Tricky</span><span style="color:#81b64c">● Best</span><span style="color:#4ade80">● Excellent</span><span style="color:#a3a3a3">● Good</span><span style="color:#96734e">● Book</span><span style="color:#78818c">● Forced</span><span style="color:#eab308">● Inaccuracy</span><span style="color:#f97316">● Mistake</span><span style="color:#e85b35">● Miss</span><span style="color:#ef4444">● Blunder</span></div></details><button id="own-review" class="full">Разобрать последний ход</button><p id="own-review-info" role="status"></p><p id="review" class="feedback" role="status"></p>
           <details open>
             <summary>Статистика ходов</summary>
             <div id="stats"></div>
           </details>
         </section>
-        <section class="panel"><h2>Мини-анализ партии</h2><label>Объём анализа<select id="report-scope"><option value="game">Вся партия</option><option value="last">Последний ход</option></select></label><button id="report-button" class="primary full">Запустить анализ</button><div id="game-report" role="status"></div></section>
         <small
-          >Human Mode — Maia 3. На свободной доске Maia показывает вероятные ходы текущей стороны; можно ходить за обе стороны и разбирать сыгранные ходы. Не используйте подсказки в онлайн-партиях.</small
+          >Trickster — характер Maia в игре против бота. Stockfish проверяет тактические варианты; оценки и человеческий стиль приблизительны. На свободной доске работает обычный учебный анализ. Не используйте подсказки в онлайн-партиях.</small
         >
       </aside>
     </main>
     <dialog id="promotion">
       <form method="dialog">
         <h2>Превращение пешки</h2>
+        <p id="promotion-status" class="feedback"></p>
         <div id="promotion-choices"></div>
         <button value="cancel">Отмена</button>
       </form>
     </dialog>
-    <script type="module" src="./app.js?v=3.1.0"></script>
+    <script type="module" src="./app.js?v=3.4.0"></script>
   </body>
 </html>

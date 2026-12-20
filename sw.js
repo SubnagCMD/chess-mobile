@@ -1,14 +1,19 @@
-const CACHE = 'chess-mobile-v3.1.0';
+const CACHE = 'chess-mobile-v3.4.0';
 const scope = new URL(self.registration.scope);
 const entry = new URL('index.html', scope).href;
 const shell = [
   './index.html',
-  './app.js?v=3.1.0',
-  './style.css?v=3.0.0',
-  './engine.js?v=3.0.0',
+  './app.js?v=3.4.0',
+  './style.css?v=3.4.0',
+  './engine.js?v=3.3.0',
   './tactics.js?v=3.0.0',
+  './trickster.js?v=3.2.0',
+  './grades.js?v=3.3.0',
+  './openings.js?v=3.3.0',
   './maia-worker.js?v=3.0.0',
-  './sound.js?v=3.0.0',
+  './sound.js?v=3.4.0',
+  './piece-art.js?v=3.4.0',
+  './board-result.js?v=3.4.0',
   './manifest.json',
   './logo.svg',
   './vendor/chess-1.4.0.js',
@@ -21,7 +26,7 @@ const engine = [
   './vendor/stockfish-18/stockfish-18-lite-single.wasm',
 ];
 const assets = new Set(
-  [...shell, ...engine, './maia/ort.wasm.min.mjs', './maia/ort-wasm-simd-threaded.mjs', './maia/ort-wasm-simd-threaded.wasm', ...['index.web','index','download.web','model.web','model','scheduler','encoding','history','infer-core','moves','utils','variants'].map(name=>'./maia/lib/'+name+'.js')].slice(1).map((path) => new URL(path, scope).href),
+  [...shell, ...engine, './maia/maia3_5m.onnx', './maia/ort.wasm.min.mjs', './maia/ort-wasm-simd-threaded.mjs', './maia/ort-wasm-simd-threaded.wasm', ...['index.web','index','download.web','model.web','model','scheduler','encoding','history','infer-core','moves','utils','variants'].map(name=>'./maia/lib/'+name+'.js')].slice(1).map((path) => new URL(path, scope).href),
 );
 
 self.addEventListener('install', (event) => {
@@ -42,11 +47,16 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       const names = await caches.keys();
-      await Promise.all(
-        names
-          .filter((name) => name.startsWith('chess-mobile-') && name !== CACHE)
-          .map((name) => caches.delete(name)),
-      );
+      const current=await caches.open(CACHE);
+      for(const name of names.filter(n=>n.startsWith('chess-mobile-')&&n!==CACHE)){
+        const old=await caches.open(name);
+        // Reuse unchanged engine/model assets on update, not obsolete versioned shell.
+        for(const request of await old.keys()){
+          if(!assets.has(request.url)||await current.match(request))continue;
+          try{const response=await old.match(request);if(response)await current.put(request,response);}catch{}
+        }
+        await caches.delete(name);
+      }
       await self.clients.claim();
     })(),
   );

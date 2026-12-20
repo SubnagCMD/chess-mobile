@@ -388,3 +388,54 @@ dialog::backdrop {
 .performance-options .toggle{min-height:30px;gap:8px}.performance-options input{flex:none}
 .perf-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-block:8px}
 .arrows g{animation:arrow-in 115ms ease-out both}
+
+/* Meridian board: original themes, light compositing and local-game result markers. */
+#board{
+  --board-light:#e9e0cb;--board-dark:#658e7f;--coord-light:#3f695d;--coord-dark:#f0ead7;
+  --last-light:#e7c66c;--last-dark:#c2a254;--select-light:#ffda76;--select-dark:#d5b04c;
+  border-radius:6px;box-shadow:0 1px 0 #ffffff18,0 5px 20px #0003;
+}
+#board[data-theme="slate"]{--board-light:#e1e5e5;--board-dark:#71869b;--coord-light:#485e75;--coord-dark:#f7faff;--last-light:#e9c975;--last-dark:#b5a170;--select-light:#ffe08b;--select-dark:#d7b567}
+#board[data-theme="walnut"]{--board-light:#ecdcc1;--board-dark:#a27959;--coord-light:#795237;--coord-dark:#fff2da;--last-light:#ebcb7c;--last-dark:#c59a54;--select-light:#ffe095;--select-dark:#e2b758}
+#board[data-theme="classic"]{--board-light:#ecedce;--board-dark:#779452;--coord-light:#43572d;--coord-dark:#fbffe9;--last-light:#e8d66a;--last-dark:#c4bd50;--select-light:#fbe276;--select-dark:#dbca60}
+#board .sq{background:var(--board-light);color:var(--coord-light);--tile-last:var(--last-light);--tile-selected:var(--select-light)}
+#board .sq.dark{background:var(--board-dark);color:var(--coord-dark);--tile-last:var(--last-dark);--tile-selected:var(--select-dark)}
+#board .sq.last{--tint:var(--tile-last)}
+#board .sq.selected{--tint:var(--tile-selected)}
+#board .sq.check{--tint:radial-gradient(ellipse at center,#fd665bdd 5%,#c74136a8 43%,#d72c233c 84%,transparent 100%)}
+#board .sq.check::before{background:var(--tint)}
+#board .sq.winner::before{background:radial-gradient(circle,#bbef9eaa 15%,#47885899 70%,transparent 100%)}
+#board .sq.loser::before{background:radial-gradient(circle,#ed9a8fbc 15%,#bd463caa 66%,transparent 100%)}
+#board .sq.draw-king::before{background:radial-gradient(circle,#a9c2d0bd 15%,#667c92a8 66%,transparent 100%)}
+#board .piece{inset:2.5%;width:95%;height:95%;object-fit:contain;user-select:none;-webkit-user-drag:none;z-index:1}
+#board .sq.moving{z-index:2}
+#board .coord{z-index:2;font-size:clamp(9px,2.5vw,13px);font-weight:700}
+#board .dot{inset:36.5%;background:#182b2b63;z-index:2}
+#board .legal.occupied .dot{inset:2%;border:clamp(2px,.65vw,5px) solid #172f315a;background:transparent}
+#board[data-motion="on"] .legal .dot{animation:legal-pop 120ms ease-out both}
+@keyframes legal-pop{from{transform:scale(.64);opacity:.4}to{transform:none;opacity:1}}
+#board .king-outcome{position:absolute;z-index:6;right:2%;top:2%;width:41%;height:41%;display:grid;place-items:center;color:white;pointer-events:none;font-size:clamp(14px,4.5vw,28px);font-weight:850;border:1px solid #f9f7e1b3;border-radius:25%;box-shadow:0 1px 4px #14202260;line-height:1}
+#board .king-outcome[data-outcome="win"]{background:#2d795e;color:#fff0be}
+#board .king-outcome[data-outcome="loss"]{background:#a84c49;color:#fff2e6}
+#board .king-outcome[data-outcome="draw"]{background:#5f7284;color:#fff}
+#board .result-king .board-badge{display:none}
+#board.result-animate[data-motion="on"] .king-outcome{animation:outcome-in 480ms cubic-bezier(.18,.9,.25,1.25) 165ms both}
+#board.result-animate[data-motion="on"] .winner::before{animation:winner-glow 780ms ease-out both}
+#board.result-animate[data-motion="on"] .loser::before{animation:loser-glow 660ms ease-out both}
+@keyframes outcome-in{0%{opacity:0;transform:scale(.35) rotate(-14deg)}62%{opacity:1;transform:scale(1.15) rotate(3deg)}100%{opacity:1;transform:scale(1) rotate(0)}}
+@keyframes winner-glow{0%,100%{opacity:1}45%{opacity:.45}70%{opacity:1}}
+@keyframes loser-glow{0%,100%{opacity:1}47%{opacity:.45}}
+#board .capture-ghost{position:absolute;width:11.875%;height:11.875%;pointer-events:none;z-index:2;object-fit:contain}
+#board[data-motion="on"] .promotion-flash::after{content:'';position:absolute;inset:7%;z-index:2;pointer-events:none;border:2px solid #ffe4a0;border-radius:15%;animation:promote-flash 420ms ease-out 140ms both}
+@keyframes promote-flash{0%{opacity:0;transform:scale(.65)}35%{opacity:1;transform:scale(.94)}100%{opacity:0;transform:scale(1.15)}}
+#board[data-motion="off"] *,#board[data-motion="off"] *::before,#board[data-motion="off"] *::after{animation:none!important;transition:none!important}
+.game-result{margin-top:7px;min-height:34px;display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:6px;font-size:.87rem;font-weight:650;background:#304a40;border-left:3px solid #79bc95;color:#ecf4e8}
+.game-result[data-outcome="loss"]{background:#4a3434;border-color:#d7867e;color:#fae1d8}
+.game-result[data-outcome="draw"]{background:#34424c;border-color:#a9bccd;color:#e7edf0}
+.board-appearance{padding-top:6px;margin-top:10px;border-top:1px solid var(--border)}
+.board-appearance .settings{grid-template-columns:1fr 1fr;align-items:center;margin:4px 0 0}
+.board-appearance .toggle{min-height:32px;font-size:.82rem}
+.board-appearance input[type="range"]{width:100%;accent-color:var(--green);margin:3px 0}
+.board-appearance select{min-height:36px}
+@media (prefers-reduced-motion:reduce){#board *,#board *::before,#board *::after{animation:none!important;transition:none!important}}
+#board .king-outcome svg{width:77%;height:77%;display:block}

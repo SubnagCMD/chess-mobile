@@ -1,59 +1,51 @@
-let context;
-const samples = new Map();
-const impacts = {
-  move: [[0, 0.75, 1]],
-  capture: [
-    [0, 0.57, 1.22],
-    [0.035, 0.84, 0.78],
-  ],
-  check: [[0, 0.82, 1.12]],
-  mate: [
-    [0, 0.84, 0.8],
-    [0.1, 0.55, 0.65],
-  ],
-  brilliant: [
-    [0, 0.56, 1.05],
-    [0.075, 0.48, 1.3],
-  ],
+// Original synthetic hardwood taps and short result motifs; no external recordings.
+let context,master,enabled=true,volume=.65;
+const samples=new Map();
+const patterns={
+ move:[[0,.60,'wood',1]],
+ capture:[[0,.68,'wood',.82],[.024,.40,'wood',1.25]],
+ captureCheck:[[0,.65,'wood',.82],[.024,.40,'wood',1.25],[.066,.32,'chime',1.15]],
+ castle:[[0,.55,'wood',1],[.052,.42,'wood',.89]],
+ check:[[0,.55,'wood',1.13],[.046,.35,'chime',1.15]],
+ promotion:[[0,.55,'wood',1],[.075,.35,'chime',1.32],[.15,.31,'chime',1.63]],
+ victory:[[0,.54,'wood',.95],[.12,.38,'chime',1.0],[.25,.38,'chime',1.26],[.40,.43,'chime',1.68]],
+ defeat:[[0,.53,'wood',.79],[.13,.32,'chime',.93],[.31,.32,'chime',.70]],
+ draw:[[0,.48,'wood',1],[.12,.29,'chime',1.00],[.28,.27,'chime',1.00]],
+ brilliant:[[0,.38,'chime',1.15],[.08,.34,'chime',1.55]],
 };
-
-function wood(pitch) {
-  if (samples.has(pitch)) return samples.get(pitch);
-  const rate = context.sampleRate;
-  const sample = context.createBuffer(1, Math.ceil(rate * 0.12), rate);
-  const data = sample.getChannelData(0);
-  let filteredNoise = 0;
-  for (let frame = 0; frame < data.length; frame++) {
-    const t = frame / rate;
-    filteredNoise = 0.55 * filteredNoise + 0.45 * (Math.random() * 2 - 1);
-    const ring =
-      Math.sin(2 * Math.PI * 330 * pitch * t) * Math.exp(-t * 145) +
-      0.42 * Math.sin(2 * Math.PI * 930 * pitch * t) * Math.exp(-t * 220);
-    data[frame] =
-      Math.min(1, t * 2200) *
-      (0.45 * ring + 0.6 * filteredNoise * Math.exp(-t * 320));
-  }
-  samples.set(pitch, sample);
-  return sample;
+export function configureSound(on,level){
+ enabled=!!on;volume=Math.max(0,Math.min(1,Number(level)||0));
+ if(master&&context)master.gain.setTargetAtTime(enabled?volume:0,context.currentTime,.012);
 }
-
-export function unlockSound() {
-  try {
-    context ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (context.state !== 'running') context.resume().catch(() => {});
-  } catch {
-    // Audio is optional on devices that do not expose Web Audio.
-  }
+function sample(kind,pitch){
+ const key=kind+pitch;if(samples.has(key))return samples.get(key);
+ const rate=context.sampleRate,duration=kind==='wood'?.115:.34;
+ const buffer=context.createBuffer(1,Math.ceil(rate*duration),rate),data=buffer.getChannelData(0);
+ let seed=17231,low=0;
+ for(let i=0;i<data.length;i++){
+  const t=i/rate;seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  const noise=seed/2147483648-1;low=.68*low+.32*noise;
+  const sin=f=>Math.sin(2*Math.PI*f*pitch*t);
+  const env=Math.min(1,t*(kind==='wood'?2400:210));
+  data[i]=kind==='wood'?env*(.52*sin(240)*Math.exp(-t*104)+.23*sin(580)*Math.exp(-t*170)+.10*sin(1280)*Math.exp(-t*260)+.30*low*Math.exp(-t*290)):
+    env*(.45*sin(436)*Math.exp(-t*13)+.14*sin(873)*Math.exp(-t*22)+.06*sin(1308)*Math.exp(-t*38))*Math.max(0,Math.min(1,(duration-t)*35));
+ }
+ samples.set(key,buffer);return buffer;
 }
-
-export function sound(kind) {
-  if (!context) return;
-  for (const [delay, volume, pitch] of impacts[kind]) {
-    const source = context.createBufferSource();
-    const gain = context.createGain();
-    gain.gain.value = volume;
-    source.buffer = wood(pitch);
-    source.connect(gain).connect(context.destination);
-    source.start(context.currentTime + delay);
+export function unlockSound(){
+ if(!enabled)return;
+ try{
+  if(!context){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;context=new AC();master=context.createGain();master.gain.value=volume;master.connect(context.destination);}
+  if(context.state!=='running')context.resume().catch(()=>{});
+ }catch{}
+}
+export function sound(kind){
+ if(!enabled||!context||!master||!patterns[kind])return;
+ try{
+  for(const [delay,level,type,pitch] of patterns[kind]){
+   const source=context.createBufferSource(),gain=context.createGain();gain.gain.value=level;source.buffer=sample(type,pitch);
+   source.connect(gain).connect(master);source.onended=()=>{try{source.disconnect();gain.disconnect();}catch{}};
+   source.start(context.currentTime+delay);
   }
+ }catch{}
 }
