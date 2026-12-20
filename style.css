@@ -391,13 +391,10 @@ dialog::backdrop {
 
 /* Meridian board: original themes, light compositing and local-game result markers. */
 #board{
-  --board-light:#e9e0cb;--board-dark:#658e7f;--coord-light:#3f695d;--coord-dark:#f0ead7;
-  --last-light:#e7c66c;--last-dark:#c2a254;--select-light:#ffda76;--select-dark:#d5b04c;
+  --board-light:#ecedce;--board-dark:#779452;--coord-light:#43572d;--coord-dark:#fbffe9;
+  --last-light:#e8d66a;--last-dark:#c4bd50;--select-light:#fbe276;--select-dark:#dbca60;
   border-radius:6px;box-shadow:0 1px 0 #ffffff18,0 5px 20px #0003;
 }
-#board[data-theme="slate"]{--board-light:#e1e5e5;--board-dark:#71869b;--coord-light:#485e75;--coord-dark:#f7faff;--last-light:#e9c975;--last-dark:#b5a170;--select-light:#ffe08b;--select-dark:#d7b567}
-#board[data-theme="walnut"]{--board-light:#ecdcc1;--board-dark:#a27959;--coord-light:#795237;--coord-dark:#fff2da;--last-light:#ebcb7c;--last-dark:#c59a54;--select-light:#ffe095;--select-dark:#e2b758}
-#board[data-theme="classic"]{--board-light:#ecedce;--board-dark:#779452;--coord-light:#43572d;--coord-dark:#fbffe9;--last-light:#e8d66a;--last-dark:#c4bd50;--select-light:#fbe276;--select-dark:#dbca60}
 #board .sq{background:var(--board-light);color:var(--coord-light);--tile-last:var(--last-light);--tile-selected:var(--select-light)}
 #board .sq.dark{background:var(--board-dark);color:var(--coord-dark);--tile-last:var(--last-dark);--tile-selected:var(--select-dark)}
 #board .sq.last{--tint:var(--tile-last)}

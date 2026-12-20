@@ -5,7 +5,7 @@ import { buildSteps } from './tactics.js?v=3.0.0';
 import {candidateRoots,chooseTrickster,promotionBest,promotionLabel,terminalLine} from './trickster.js?v=3.2.0';
 import {categories,colors as iconColors,symbols,reasons,expected,grade,acceptanceRoots,bookEntry,facts} from './grades.js?v=3.3.0';
 import { sound, unlockSound, configureSound } from './sound.js?v=3.4.0';
-import {pieceSource} from './piece-art.js?v=3.4.0';
+import {pieceSource} from './piece-art.js?v=3.5.0';
 import {gameResult,outcomeFor,resultLabel} from './board-result.js?v=3.4.0';
 const $ = (id) => document.getElementById(id),
   files = 'abcdefgh',
@@ -118,14 +118,14 @@ let activeAnimations = [], resultTimer;
 let resultBoard=null,resultFen='',resultCached=null;
 function resultOf(b){const fen=b.fen();if(resultBoard!==b||resultFen!==fen){resultBoard=b;resultFen=fen;resultCached=gameResult(b);}return resultCached;}
 function motionEnabled(){return $('move-animation').checked&&!matchMedia('(prefers-reduced-motion: reduce)').matches;}
-function applyAppearance(){board.dataset.theme=$('board-theme').value||'meridian';board.dataset.motion=motionEnabled()?'on':'off';const v=Math.max(0,Math.min(100,+$('sound-volume').value||0));$('sound-level').textContent=v+'%';configureSound($('sound-enabled').checked,v/100);if(!motionEnabled()){activeAnimations.forEach(a=>a.cancel());activeAnimations=[];board.classList.remove('result-animate');}}
+function applyAppearance(){board.dataset.motion=motionEnabled()?'on':'off';const v=Math.max(0,Math.min(100,+$('sound-volume').value||0));$('sound-level').textContent=v+'%';configureSound($('sound-enabled').checked,v/100);if(!motionEnabled()){activeAnimations.forEach(a=>a.cancel());activeAnimations=[];board.classList.remove('result-animate');}}
 const outcomeIcons={win:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7l5 5 4-8 4 8 5-5-2 12H5L3 7zM8 16h8"/></svg>',loss:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>',draw:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 9h14M5 15h14"/></svg>'};
 let candidates=[], selectedRoot='', chosenByUser=false, tacticGrades=new Map(), tacticFen='', arrowSide='both';
 let latestStats={}, latestTop=null;
 let replies=[], replyRoot='', chosenReply='', replyManual=false;
 function clearReplies(){replies=[];replyRoot='';chosenReply='';replyManual=false;}
 const settingsKey='chm-settings-v3';
-const extraPrefs=['style','elo','depth','wa','ba','play-mode','quality-preset','auto','board-theme','sound-volume','sound-enabled','move-animation'];
+const extraPrefs=['style','elo','depth','wa','ba','play-mode','quality-preset','auto','sound-volume','sound-enabled','move-animation'];
 const settingsIds=['background-review','deep-grades','quiet-mode','adaptive-mode','live-updates','tactical-view','show-eval','classify-live','show-nps','use-cache','parallel-checks','hash-size','time-limit','pv-length','maia-threads','keep-screen','trickster-intensity','promotion-advice'];
 try {const prefs=JSON.parse(localStorage.getItem(settingsKey)||'{}');for(const id of [...settingsIds,...extraPrefs]){const el=$(id);if(prefs[id]!==undefined){if(el.type==='checkbox')el.checked=!!prefs[id];else {const v=String(prefs[id]),old=el.value;el.value=v;if(!el.value)el.value=old;}}}flipped=!!prefs.flipped;arrowSide=['both','own','opponent'].includes(prefs.arrowSide)?prefs.arrowSide:'both';} catch{}
 if($('style').value==='Engine'&&$('play-mode').value==='opponent')$('play-mode').value='free';
@@ -1006,7 +1006,6 @@ $('clear').onclick = () => {
   syncFen();
   render();
 };
-$('quick-clear').onclick=()=>{if(!editing)$('edit').onclick();$('clear').onclick();};
 $('turn').onclick = () => {
   turn = turn === 'w' ? 'b' : 'w';
   syncFen();
@@ -1074,7 +1073,7 @@ for(const id of settingsIds)$(id).onchange=()=>{
   if($('auto').checked||activeAnalysis)analyse();else{renderTacticPanel();drawArrows();}
 };
 $('trickster-intensity').oninput=renderPersonality;
-for(const id of ['board-theme','sound-enabled','move-animation','sound-volume'])$(id).onchange=()=>{applyAppearance();savePreferences();if(id==='sound-enabled'&&$('sound-enabled').checked)unlockSound();};
+for(const id of ['sound-enabled','move-animation','sound-volume'])$(id).onchange=()=>{applyAppearance();savePreferences();if(id==='sound-enabled'&&$('sound-enabled').checked)unlockSound();};
 $('sound-volume').oninput=()=>{applyAppearance();savePreferences();};
 applyAppearance();
 renderPersonality();configureEngines();applyVisibility();

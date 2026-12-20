@@ -1,10 +1,10 @@
-const CACHE = 'chess-mobile-v3.4.0';
+const CACHE = 'chess-mobile-v3.6.0';
 const scope = new URL(self.registration.scope);
 const entry = new URL('index.html', scope).href;
 const shell = [
   './index.html',
-  './app.js?v=3.4.0',
-  './style.css?v=3.4.0',
+  './app.js?v=3.5.0',
+  './style.css?v=3.5.0',
   './engine.js?v=3.3.0',
   './tactics.js?v=3.0.0',
   './trickster.js?v=3.2.0',
@@ -12,7 +12,7 @@ const shell = [
   './openings.js?v=3.3.0',
   './maia-worker.js?v=3.0.0',
   './sound.js?v=3.4.0',
-  './piece-art.js?v=3.4.0',
+  './piece-art.js?v=3.5.0',
   './board-result.js?v=3.4.0',
   './manifest.json',
   './logo.svg',
