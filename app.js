@@ -2,7 +2,7 @@ import { Maia3 } from './maia/lib/index.web.js';
 import { Chess } from './vendor/chess-1.4.0.js';
 import { Engine } from './engine.js?v=3.3.0';
 import { buildSteps } from './tactics.js?v=3.0.0';
-import {candidateRoots,chooseTrickster,promotionBest,promotionLabel,terminalLine} from './trickster.js?v=3.2.0';
+import {candidateRoots,chooseTrickster,huntTrickster,promotionBest,promotionLabel,terminalLine} from './trickster.js?v=3.7.0';
 import {categories,colors as iconColors,symbols,reasons,expected,grade,acceptanceRoots,bookEntry,facts} from './grades.js?v=3.3.0';
 import { sound, unlockSound, configureSound } from './sound.js?v=3.4.0';
 import {pieceSource} from './piece-art.js?v=3.5.0';
@@ -131,7 +131,7 @@ try {const prefs=JSON.parse(localStorage.getItem(settingsKey)||'{}');for(const i
 if($('style').value==='Engine'&&$('play-mode').value==='opponent')$('play-mode').value='free';
 function savePreferences(){try{localStorage.setItem(settingsKey,JSON.stringify({...Object.fromEntries([...settingsIds,...extraPrefs].map(id=>[id,$(id).type==='checkbox'?$(id).checked:$(id).value])),flipped,arrowSide}));}catch{}}
 function personality(){return Math.max(0,Math.min(100,Number($('trickster-intensity').value)||0));}
-function renderPersonality(){const v=personality();$('trickster-level').textContent=v+'%';$('trickster-description').textContent=v===0?'Обычный выбор Maia':v<35?'Редкие тактические провокации':v<70?'Хитрый тактический стиль':'Предпочтение необычных, проверенных комбинаций';$('personality-panel').hidden=$('style').value!=='Human';}
+function renderPersonality(){const v=personality();$('trickster-level').textContent=v+'%';$('trickster-description').textContent=v===0?'Обычный выбор Maia':v<35?'Редкие тактические провокации':v<50?'Поиск тактических угроз':v<75?'Активный поиск жертв и скрытых ответов':v<90?'Приоритет Brilliant и Tricky':'Максимальный поиск Brilliant и Tricky, включая редкие ходы';$('personality-panel').hidden=$('style').value!=='Human';}
 function liveEnabled(){return $('live-updates').checked;}
 function gradesEnabled(){return $('classify-live').checked;}
 function hashSize(){return Math.max(8,Math.min(128,+$('hash-size').value||32));}
@@ -822,17 +822,29 @@ async function analyse(){
     if(!valid())return;
     if(isBot){
       $('maia-info').textContent='Trickster проверяет характер хода…';
-      let checked=[];
+      let checked=[],hunted=new Map();
       if(level>0&&maiaReady){
-        const roots=candidateRoots(fen,policy,baseline,level);
+        const roots=candidateRoots(fen,policy,baseline,lightMode()?Math.min(30,level):level);
         if(roots.some(u=>!baseline.some(x=>x.pv[0]===u))){
-          startProgress('class-progress',Math.min(1800,Math.max(650,ms)));
-          try{checked=await analysis.search(fen,roots.length,Math.min(1800,Math.max(650,ms)),Math.min(depth,18),roots.join(' '),25000,{hash:hashSize()});}catch(e){if(!valid())return;}
+          const screenMs=Math.min(lightMode()?750:level>=90?2300:1800,Math.max(650,ms));
+          startProgress('class-progress',screenMs);
+          try{checked=await analysis.search(fen,roots.length,screenMs,Math.min(depth,18),roots.join(' '),25000,{hash:hashSize()});}catch(e){if(!valid())return;}
           if(!valid())return;finishProgress('class-progress','проверка характера');
         }
       }
       if(!valid())return;
-      botChoice=chooseTrickster(fen,policy,baseline,checked,maiaReady?level:0);
+      if(maiaReady&&level>=50&&$('deep-grades').checked&&!lightMode()){
+        const extra=Math.min(level>=90?4500:level>=70?3200:1900,Math.max(900,ms+500));
+        startProgress('class-progress',extra);
+        try{hunted=await huntTrickster({fen,policy,baseline,screened:checked,intensity:level,elo:+$('elo').value,budgetMs:extra,depth:Math.min(30,Math.max(22,depth+4)),
+          valid:()=>valid()&&!lightMode(),
+          search:(f,c,t,d,roots)=>analysis.search(f,c,t,d,roots,25000,{hash:hashSize()}),
+          predict:(f,prior)=>predictMaia(f,+$('elo').value,prior,valid),
+          onProgress:msg=>{if(valid())$('maia-info').textContent='Trickster · '+msg;}
+        });}catch(e){if(!valid())return;}
+        if(!valid())return;finishProgress('class-progress','охота за тактикой');
+      }
+      botChoice=chooseTrickster(fen,policy,baseline,checked,maiaReady?level:0,hunted);
       if(botChoice){
         if(!botChoice.line&&(gradesEnabled()||$('tactical-view').checked)){
           const known=baseline.find(x=>x.pv[0]===botChoice.u);
@@ -843,8 +855,9 @@ async function analyse(){
         const u=botChoice.u;maiaChoices=[[u,policy.get(u)||0],...maiaChoices.filter(x=>x[0]!==u)].slice(0,count);maiaReady=true;
         const lineMap=new Map([...baseline,...checked].map(x=>[x.pv[0],x]));if(botChoice.line)lineMap.set(u,botChoice.line);
         const evaluated=[...lineMap.values()];
-        if(gradesEnabled()&&botChoice.line){const v=scored(fen,u,baseline,botChoice.line,depth);setGrade(fen,u,v.category);}
+        if(gradesEnabled()&&botChoice.line){const h=botChoice.hunt;const v=h?.safe?scored(fen,u,h.lines,h.line,depth,h.options):scored(fen,u,baseline,botChoice.line,depth);setGrade(fen,u,v.category);}
         publishLines(fen,evaluated,true,'Trickster · выбранный ход',baseline);
+        if(gradesEnabled()&&botChoice.hunt?.verified){setGrade(fen,u,botChoice.hunt.category);renderTacticPanel();drawArrows();}
         $('maia-info').textContent=(policy.size?'Trickster: '+botChoice.reason+' · Maia '+(100*botChoice.prob).toFixed(1)+'%':'Maia недоступна; резервный Stockfish')+(botChoice.line?' · '+promotionLabel(botChoice.line):'');
         $('maia-play').hidden=false;
       }
